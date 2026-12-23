@@ -1,0 +1,5 @@
+target/
+graphify-out/
+installer/out/
+/fonts/
+*.exe
