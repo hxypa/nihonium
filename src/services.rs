@@ -414,7 +414,7 @@ pub fn start_weather(notify: impl Fn() + Send + 'static) -> (Arc<Mutex<WeatherSt
                     match r {
                         Ok(w) => *g = WeatherState { data: Some(w), error: None },
                         Err(e) => {
-                            if e == "City not found" {
+                            if e == "City Not Found" {
                                 g.data = None;
                             }
                             g.error = Some(e);
@@ -441,7 +441,7 @@ impl Drop for Http {
 fn https_get(host: &str, path: &str) -> Result<Vec<u8>> {
     unsafe {
         let open = |h: *mut std::ffi::c_void| if h.is_null() { Err(windows::core::Error::from_win32()) } else { Ok(Http(h)) };
-        let s = open(WinHttpOpen(w!("Radon"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
+        let s = open(WinHttpOpen(w!("Nihonium"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
         WinHttpSetTimeouts(s.0, 8000, 8000, 8000, 8000)?;
         let c = open(WinHttpConnect(s.0, &HSTRING::from(host), 443, 0))?;
         let r = open(WinHttpOpenRequest(c.0, w!("GET"), &HSTRING::from(path), None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
@@ -461,11 +461,11 @@ fn https_get(host: &str, path: &str) -> Result<Vec<u8>> {
 }
 
 fn get_json(host: &str, path: &str) -> std::result::Result<serde_json::Value, String> {
-    let body = https_get(host, path).map_err(|_| "Can't reach the weather service".to_string())?;
-    serde_json::from_slice(&body).map_err(|_| "Unexpected weather reply".to_string())
+    let body = https_get(host, path).map_err(|_| "Can't Reach The Weather Service".to_string())?;
+    serde_json::from_slice(&body).map_err(|_| "Unexpected Weather Reply".to_string())
 }
 
-/// What is known about newer versions of Radon.
+/// What is known about newer versions of Nihonium.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub enum Update {
     #[default]
@@ -505,8 +505,8 @@ fn fetch_weather(cfg: &crate::config::WeatherCfg) -> std::result::Result<Weather
         .map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") })
         .collect();
     let g = get_json("geocoding-api.open-meteo.com", &format!("/v1/search?count=1&name={q}"))?;
-    let place = g["results"].get(0).ok_or("City not found")?;
-    let (lat, lon) = (place["latitude"].as_f64().ok_or("City not found")?, place["longitude"].as_f64().ok_or("City not found")?);
+    let place = g["results"].get(0).ok_or("City Not Found")?;
+    let (lat, lon) = (place["latitude"].as_f64().ok_or("City Not Found")?, place["longitude"].as_f64().ok_or("City Not Found")?);
     let unit = if cfg.fahrenheit { "&temperature_unit=fahrenheit&wind_speed_unit=mph" } else { "" };
     let v = get_json("api.open-meteo.com", &format!(
         "/v1/forecast?latitude={lat:.2}&longitude={lon:.2}&timezone=auto&forecast_days=5{unit}\
@@ -536,7 +536,7 @@ fn fetch_weather(cfg: &crate::config::WeatherCfg) -> std::result::Result<Weather
         .unwrap_or_default();
     Ok(Weather {
         city: place["name"].as_str().unwrap_or(&cfg.city).to_string(),
-        temp: c["temperature_2m"].as_f64().ok_or("Unexpected weather reply")? as f32,
+        temp: c["temperature_2m"].as_f64().ok_or("Unexpected Weather Reply")? as f32,
         feels: f(&c["apparent_temperature"]),
         wind: f(&c["wind_speed_10m"]),
         code: c["weather_code"].as_u64().unwrap_or(0) as u32,
@@ -548,15 +548,15 @@ fn fetch_weather(cfg: &crate::config::WeatherCfg) -> std::result::Result<Weather
 pub fn weather_text(code: u32) -> &'static str {
     match code {
         0 => "Clear",
-        1 => "Mostly clear",
-        2 => "Partly cloudy",
+        1 => "Mostly Clear",
+        2 => "Partly Cloudy",
         3 => "Overcast",
         45 | 48 => "Fog",
         51..=57 => "Drizzle",
         61..=67 => "Rain",
         71..=77 => "Snow",
         80..=82 => "Showers",
-        85 | 86 => "Snow showers",
+        85 | 86 => "Snow Showers",
         95..=99 => "Thunderstorm",
         _ => "",
     }
@@ -566,9 +566,9 @@ pub fn weather_text(code: u32) -> &'static str {
 
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 
-/// Whether Windows starts Radon, as its installer or the switch in the settings left it.
+/// Whether Windows starts Nihonium, as its installer or the switch in the settings left it.
 pub fn autostart() -> bool {
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("Radon"), RRF_RT_REG_SZ, None, None, None).is_ok() }
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("Nihonium"), RRF_RT_REG_SZ, None, None, None).is_ok() }
 }
 
 pub fn set_autostart(on: bool) {
@@ -576,9 +576,9 @@ pub fn set_autostart(on: bool) {
         if on {
             let Ok(exe) = std::env::current_exe() else { return };
             let v: Vec<u16> = format!("\"{}\"\0", exe.display()).encode_utf16().collect();
-            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN, w!("Radon"), REG_SZ.0, Some(v.as_ptr() as _), v.len() as u32 * 2);
+            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN, w!("Nihonium"), REG_SZ.0, Some(v.as_ptr() as _), v.len() as u32 * 2);
         } else {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("Radon"));
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("Nihonium"));
         }
     }
 }

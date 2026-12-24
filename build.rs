@@ -1,9 +1,9 @@
 fn main() {
-    println!("cargo:rerun-if-changed=assets/radon.ico");
+    println!("cargo:rerun-if-changed=assets/nihonium.ico");
     println!("cargo:rerun-if-changed=build.rs");
     let mut r = winresource::WindowsResource::new();
-    r.set_icon("assets/radon.ico");
-    r.set("ProductName", "Radon").set("FileDescription", "Radon").set("CompanyName", "hxypa").set("LegalCopyright", "\u{a9} 2026 hxypa");
+    r.set_icon("assets/nihonium.ico");
+    r.set("ProductName", "Nihonium").set("FileDescription", "Nihonium").set("CompanyName", "hxypa").set("LegalCopyright", "\u{a9} 2026 hxypa");
     r.set_manifest(
         r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application>

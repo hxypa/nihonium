@@ -41,6 +41,8 @@ pub enum Act {
     Settings,
     Start,
     Controls,
+    /// Shows the Start menu (true) or the control menu beside the settings, to try a style on.
+    Sample(bool),
     Clock,
     CloseSelf,
     Edit(u32),

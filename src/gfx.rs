@@ -27,7 +27,10 @@ use windows_numerics::{Matrix3x2, Vector2, Vector3};
 pub const ICONS: &str = "Segoe Fluent Icons";
 
 /// Fonts inside the exe, so they work without being installed.
-const BUNDLED: [&[u8]; 7] = [
+const BUNDLED: [&[u8]; 10] = [
+    include_bytes!("../assets/fonts/Monocraft.ttf"),
+    include_bytes!("../assets/fonts/VT323.ttf"),
+    include_bytes!("../assets/fonts/PixelifySans.ttf"),
     include_bytes!("../assets/fonts/DepartureMono.otf"),
     include_bytes!("../assets/fonts/GeistMono.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono.ttf"),
@@ -46,7 +49,7 @@ struct Fonts {
     names: Vec<String>,
 }
 
-/// Font files dropped into `~/.radon/fonts` or a `fonts` folder beside the program.
+/// Font files dropped into `~/.nihonium/fonts` or a `fonts` folder beside the program.
 fn font_files() -> Vec<std::path::PathBuf> {
     let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("fonts")));
     let mut v: Vec<_> = [Some(crate::config::dir().join("fonts")), beside]
@@ -291,7 +294,7 @@ impl Gfx {
         ok
     }
 
-    /// Whether Radon carries this font itself, or found it in a fonts folder.
+    /// Whether Nihonium carries this font itself, or found it in a fonts folder.
     pub fn has_font(&self, name: &str) -> bool {
         let n = name.to_lowercase();
         self.fonts.as_ref().is_some_and(|f| f.names.contains(&n))
@@ -304,7 +307,13 @@ impl Gfx {
         }
         // Fixed-width type runs wide and dark, so it is set slightly smaller and lighter.
         let ours = self.has_font(font);
-        let (size, weight) = if font.to_lowercase().contains("mono") { (size * 0.93, if weight == SEMI { 500 } else { 400 }) } else { (size, weight) };
+        let light = if weight == SEMI { 500 } else { 400 };
+        let (size, weight) = match font.to_lowercase().as_str() {
+            "monocraft" => (size * 0.86, 400),
+            "vt323" => (size * 1.24, 400),
+            f if f.contains("mono") => (size * 0.93, light),
+            _ => (size, weight),
+        };
         let f = unsafe {
             let f = self.dw.CreateTextFormat(
                 &HSTRING::from(font),
@@ -1014,7 +1023,7 @@ mod tests {
     fn every_icon_and_font_is_in_the_exe() {
         let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap() };
         let f = load_fonts(&dw).unwrap();
-        for n in ["Departure Mono", "Geist Mono", "JetBrains Mono", "Quicksand", "Electroharmonix", SOLID, BRANDS] {
+        for n in ["Departure Mono", "Monocraft", "VT323", "Pixelify Sans", "Geist Mono", "JetBrains Mono", "Quicksand", "Electroharmonix", SOLID, BRANDS] {
             assert!(f.names.contains(&n.to_lowercase()), "{n} is missing from {:?}", f.names);
         }
         for (name, font, c) in crate::widgets::GLYPHS {

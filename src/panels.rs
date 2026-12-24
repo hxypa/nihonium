@@ -191,14 +191,14 @@ pub fn plan(g: &Gfx, cfg: &Config, d: &Data) -> Plan {
     let (h, plate_h) = match look.shape {
         _ if look.tall > 0.0 => (look.tall, look.tall),
         Shape::Full => ((want + 16.0).max(48.0), (want + 16.0).max(48.0)),
-        Shape::Float => ((want + 14.0).max(43.0) + 5.0, (want + 14.0).max(43.0)),
-        Shape::Dock => ((want + 14.0).max(42.0) + 6.0, (want + 14.0).max(42.0)),
+        Shape::Float => ((want + 14.0).max(43.0) + 3.0, (want + 14.0).max(43.0)),
+        Shape::Dock => ((want + 14.0).max(42.0) + 3.0, (want + 14.0).max(42.0)),
     };
     let (top, bottom) = clock_text(cfg, d);
     let two_lines = !bottom.is_empty() && plate_h >= 38.0;
     let line = |s: &str| g.text_width(&cfg.theme.font, s, T1, REG);
     let clock = line(&top).max(if two_lines { line(&bottom) } else { 0.0 }).ceil() + 20.0;
-    let tray = clock + 64.0 + if d.s.battery.is_some() { 36.0 } else { 0.0 } + if cfg.tweaks.hide_taskbar { 26.0 } else { 0.0 } + CORNER;
+    let tray = clock + 72.0 + if d.s.battery.is_some() { 36.0 } else { 0.0 } + if cfg.tweaks.hide_taskbar { 26.0 } else { 0.0 } + CORNER;
     let n = d.dock.len() as f32 + 1.0;
     let icon = want.min(plate_h - 12.0);
     let step = icon + 14.0;
@@ -206,13 +206,13 @@ pub fn plan(g: &Gfx, cfg: &Config, d: &Data) -> Plan {
     if look.shape == Shape::Dock {
         let pad = (look.glass.radius.min(plate_h / 2.0) * 0.4).max(5.0);
         let step = fit(d.screen_w - 40.0 - tray - 2.0 * pad);
-        let w = 2.0 * pad + step * n + 10.0 + tray;
+        let w = 2.0 * pad + step * n + 18.0 + tray;
         return Plan { w, h, plate: r(0.0, 0.0, w, plate_h), x: pad, step, icon: icon.min(step - 4.0), tray: w - pad - tray, clock, two_lines };
     }
     let side = if look.shape == Shape::Float { 8.0 } else { 0.0 };
     let plate = r(side, 0.0, d.screen_w - 2.0 * side, plate_h);
     let end = plate.x + plate.w - if side > 0.0 { 6.0 } else { 0.0 };
-    let (lo, hi) = (plate.x + 6.0, end - tray - 10.0);
+    let (lo, hi) = (plate.x + 6.0, end - tray - 18.0);
     let step = fit(hi - lo);
     let x = if cfg.dock.align == "left" { lo } else { (d.screen_w / 2.0 - step * n / 2.0).min(hi - step * n).max(lo) };
     Plan { w: d.screen_w, h, plate, x, step, icon: icon.min(step - 4.0), tray: end - tray, clock, two_lines }
@@ -402,10 +402,28 @@ pub fn dock(cv: &Cv, ui: &mut Ui, st: &mut Taskbar, p: &Plan, cfg: &Config, d: &
     ui.acts.push(Act::Hover(hover.filter(|_| ui.inside && held.is_none())));
 }
 
+/// The tray icons, each where Windows' invisible pop-up has it. `at` is the window's corner.
+pub fn tray_icons(cv: &Cv, size: (f32, f32), at: (i32, i32), scale: f32, cfg: &Config, d: &Data, t: &crate::tray::Shown, maps: &[Option<windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>]) {
+    looks::menu_plate(cv, r(0.0, 0.0, size.0, size.1), &cfg.dock.panel_look, &cfg.theme, d.win_accent);
+    for (n, (i, m)) in t.icons.iter().zip(maps).enumerate() {
+        let b = r((i.at.left - at.0) as f32 / scale, (i.at.top - at.1) as f32 / scale, (i.at.right - i.at.left) as f32 / scale, (i.at.bottom - i.at.top) as f32 / scale);
+        if t.hot == Some(n) {
+            cv.fill(b.inset(-9.0), 8.0, cv.text.a(0.12));
+        }
+        if let Some(m) = m {
+            cv.image(m, b, 0.0, 1.0);
+        }
+    }
+}
+
 /// Right end of the taskbar. Returns whether the pointer is on one of its buttons.
 fn tray(cv: &Cv, ui: &mut Ui, cfg: &Config, d: &Data, p: &Plan) -> bool {
     let mut x = p.tray;
     let mut busy = false;
+    // Lines between the parts: Start, the apps, the tray arrow, Wi-Fi with volume, the clock.
+    let line = |x: f32| cv.fill(r(x - 0.5, p.plate.cy() - 10.0, 1.0, 20.0), 0.5, cv.text.a(0.30));
+    line(p.x + p.step);
+    line(p.tray - 9.0);
     let mut take = |ui: &mut Ui, name: &str, wd: f32| {
         let c = r(x, 0.0, wd, p.h);
         x += wd;
@@ -421,13 +439,14 @@ fn tray(cv: &Cv, ui: &mut Ui, cfg: &Config, d: &Data, p: &Plan) -> bool {
         if hit.clicked {
             ui.acts.push(Act::PeekTaskbar);
         }
+        line(c.x + c.w);
     }
     // One button: both icons open the same menu.
-    let icons = 64.0;
+    let icons = 72.0;
     let (c, hit) = take(ui, "t-controls", icons + if d.s.battery.is_some() { 36.0 } else { 0.0 });
-    cv.icon(net_glyph(d), r(c.x + 2.0, c.y, 28.0, c.h), 16.0, cv.hi());
-    cv.fill(r(c.x + 31.5, c.cy() - 8.0, 1.0, 16.0), 0.5, cv.text.a(0.34));
-    cv.icon(volume_glyph(d), r(c.x + 34.0, c.y, 28.0, c.h), 16.0, cv.hi());
+    line(c.x + c.w);
+    cv.icon(net_glyph(d), r(c.x + 7.0, c.y, 28.0, c.h), 16.0, cv.hi());
+    cv.icon(volume_glyph(d), r(c.x + 37.0, c.y, 28.0, c.h), 16.0, cv.hi());
     if let Some(b) = d.s.battery {
         cv.label(&format!("{b}%"), r(c.x + icons - 4.0, c.y, 36.0, c.h), T1, REG, cv.hi(), Al::L);
     }
@@ -545,7 +564,7 @@ pub fn preview(cv: &Cv, ui: &mut Ui, size: (f32, f32), shots: &[Shot], cells: &[
 
 // ---------------------------------------------------------------- menus
 
-/// Text is white on every named style; only "Radon" follows the text colour of the theme.
+/// Text is white on every named style; only "Nihonium" follows the text colour of the theme.
 fn menu_ink<'a>(cv: &'a Cv, look: &str) -> Cv<'a> {
     let mut c = cv.again();
     if looks::menu(look).is_some() {
@@ -700,19 +719,19 @@ pub fn controls(cv: &Cv, ui: &mut Ui, st: &mut Controls, size: (f32, f32), cfg: 
     let on_off = |v: Option<bool>| match v {
         Some(true) => "On",
         Some(false) => "Off",
-        None => "No adapter",
+        None => "No Adapter",
     };
     let wifi = match n.network() {
         _ if n.busy == "Wi-Fi" => "Switching",
         Some(x) if n.wifi == Some(true) => x.ssid.as_str(),
-        None if n.wifi == Some(true) => "Not connected",
+        None if n.wifi == Some(true) => "Not Connected",
         _ => on_off(n.wifi),
     };
     let linked: Vec<&str> = n.devices.iter().filter(|x| x.connected).map(|x| x.name.as_str()).collect();
     let blue = match linked.as_slice() {
         _ if n.busy == "Bluetooth" => "Switching".to_string(),
         _ if n.bluetooth != Some(true) => on_off(n.bluetooth).to_string(),
-        [] => "Nothing connected".into(),
+        [] => "Nothing Connected".into(),
         [one] => one.to_string(),
         [one, more @ ..] => format!("{one} +{}", more.len()),
     };
@@ -785,7 +804,7 @@ fn page(cv: &Cv, ui: &mut Ui, st: &mut Controls, b: R, d: &Data) {
     let (title, on) = match st.page {
         Page::Wifi => ("Wi-Fi", n.wifi),
         Page::Bluetooth => ("Bluetooth", n.bluetooth),
-        _ => ("Sound output", None),
+        _ => ("Sound Output", None),
     };
     if ui.icon_button(cv, "back", '\u{E76B}', r(12.0, 11.0, 32.0, 32.0), 12.0) {
         st.page = Page::Main;
@@ -826,11 +845,11 @@ fn page(cv: &Cv, ui: &mut Ui, st: &mut Controls, b: R, d: &Data) {
     let view = r(8.0, 54.0, b.w - 16.0, b.h - 54.0 - LINK - 4.0);
     if list.is_empty() {
         let why = match (st.page, on) {
-            (Page::Wifi | Page::Bluetooth, Some(false)) => "Turned off",
-            (Page::Wifi, _) if n.blocked => "Needs Location turned on in Windows",
-            (Page::Wifi, _) => "Looking for networks",
-            (Page::Bluetooth, _) => "No paired devices",
-            _ => "No sound outputs",
+            (Page::Wifi | Page::Bluetooth, Some(false)) => "Turned Off",
+            (Page::Wifi, _) if n.blocked => "Needs Location Turned On In Windows",
+            (Page::Wifi, _) => "Looking For Networks",
+            (Page::Bluetooth, _) => "No Paired Devices",
+            _ => "No Sound Outputs",
         };
         cv.label(why, view, T1, REG, cv.mid(), Al::C);
     }
@@ -894,10 +913,10 @@ fn page(cv: &Cv, ui: &mut Ui, st: &mut Controls, b: R, d: &Data) {
     });
     ui.clip = None;
     let (more, page) = match st.page {
-        Page::Wifi if n.blocked => ("Location settings", "ms-settings:privacy-location"),
-        Page::Wifi => ("More Wi-Fi settings", "ms-settings:network-wifi"),
-        Page::Bluetooth => ("Pair a new device", "ms-settings:bluetooth"),
-        _ => ("Volume mixer", "ms-settings:apps-volume"),
+        Page::Wifi if n.blocked => ("Location Settings", "ms-settings:privacy-location"),
+        Page::Wifi => ("More Wi-Fi Settings", "ms-settings:network-wifi"),
+        Page::Bluetooth => ("Pair A New Device", "ms-settings:bluetooth"),
+        _ => ("Volume Mixer", "ms-settings:apps-volume"),
     };
     cv.fill(r(p, b.h - LINK - 1.0, b.w - 2.0 * p, 1.0), 0.0, cv.text.a(0.10));
     let c = r(8.0, b.h - LINK + 3.0, b.w - 16.0, LINK - 9.0);
@@ -941,7 +960,7 @@ pub fn start(cv: &Cv, ui: &mut Ui, st: &mut Start, cfg: &Config, d: &Data) {
     let side = r(row.x + row.w - 38.0, row.y, 38.0, 38.0);
     if st.power {
         let cw = (row.w - 38.0) / 4.0;
-        for (k, (name, act)) in [("Lock", Power::Lock), ("Sleep", Power::Sleep), ("Restart", Power::Restart), ("Shut down", Power::Off)].into_iter().enumerate() {
+        for (k, (name, act)) in [("Lock", Power::Lock), ("Sleep", Power::Sleep), ("Restart", Power::Restart), ("Shut Down", Power::Off)].into_iter().enumerate() {
             if ui.button(cv, name, r(row.x + cw * k as f32, row.y, cw - 8.0, row.h), false) {
                 ui.acts.extend([Act::CloseSelf, Act::Power(act)]);
             }
@@ -1020,12 +1039,12 @@ pub fn start(cv: &Cv, ui: &mut Ui, st: &mut Start, cfg: &Config, d: &Data) {
                 cell(ui, r(view.x + aw * (n % 2) as f32, y1 + ah * (n / 2) as f32, aw, ah), &a.name, &a.key, false);
             }
             if !pins.is_empty() {
-                cv.label("All apps", r(view.x + 10.0, y0 + grid + 10.0, 200.0, 20.0), T1, REG, cv.mid(), Al::L);
+                cv.label("All Apps", r(view.x + 10.0, y0 + grid + 10.0, 200.0, 20.0), T1, REG, cv.mid(), Al::L);
             }
         });
         ui.clip = None;
         if d.apps.is_empty() {
-            cv.label("Loading your apps", r(view.x, view.y + grid + head, view.w, 120.0), T2, REG, cv.mid(), Al::C);
+            cv.label("Loading Your Apps", r(view.x, view.y + grid + head, view.w, 120.0), T2, REG, cv.mid(), Al::C);
         }
     } else {
         let found: Vec<&AppEntry> = search(&d.apps, &st.query, 10);
@@ -1055,13 +1074,13 @@ pub fn start(cv: &Cv, ui: &mut Ui, st: &mut Start, cfg: &Config, d: &Data) {
             };
             if let Some(a) = answer.as_ref().filter(|_| n == 0) {
                 cv.label("=", icon, 21.0, REG, cv.mid(), Al::C);
-                text(a, "Enter copies it");
+                text(a, "Enter Copies It");
                 if go {
                     ui.acts.extend([Act::Copy(a.clone()), Act::CloseSelf]);
                 }
             } else if let Some(a) = found.get(n - first) {
                 app_icon(cv, d, &a.key, &a.name, icon);
-                text(&a.name, if a.is_setting() { "Windows setting" } else { "" });
+                text(&a.name, if a.is_setting() { "Windows Setting" } else { "" });
                 if go {
                     run = Some(a.key.clone());
                 }
@@ -1070,7 +1089,7 @@ pub fn start(cv: &Cv, ui: &mut Ui, st: &mut Start, cfg: &Config, d: &Data) {
                 }
             } else {
                 cv.icon('\u{E774}', icon, 18.0, cv.mid());
-                text(&format!("Search the web for {}", st.query.trim()), "");
+                text(&format!("Search The Web For {}", st.query.trim()), "");
                 if go {
                     let q: String = st.query.trim().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
                     run = Some(format!("https://www.google.com/search?q={q}"));

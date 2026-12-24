@@ -1,6 +1,6 @@
 //! Taskbar and menu styles. The named ones recreate themes from Windhawk's Taskbar Styler,
 //! Start Menu Styler and Notification Center Styler: their colours, corner sizes, borders and
-//! running marks, drawn by Radon on its own windows.
+//! running marks, drawn by Nihonium on its own windows.
 
 use crate::config::Theme;
 use crate::gfx::*;
@@ -227,8 +227,8 @@ pub const MENUS: &[(&str, Glass)] = &[
     ("Everblush", g(&[(0.0, "#141B1E", 1.0)], 0.0, 8.0, 0.0).edged("#8CCF7E", 0.25)),
 ];
 
-/// Radon's own dock, coloured by the Appearance page.
-pub const OWN: &str = "Radon";
+/// Nihonium's own dock, coloured by the Appearance page.
+pub const OWN: &str = "Nihonium";
 
 pub fn find(name: &str) -> &'static Look {
     static MINE: Look = look(OWN, Dock, g(&[], 1.0, 24.0, 0.0), SOFT, LINE);

@@ -418,7 +418,7 @@ impl Sampler {
 
         if let Some(n) = &self.nvml {
             if n.read(s) {
-                s.gpu_source = "NVIDIA driver";
+                s.gpu_source = "NVIDIA Driver";
             }
         }
         if let Some(list) = afterburner() {

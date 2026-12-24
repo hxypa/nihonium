@@ -23,12 +23,12 @@ pub const KINDS: &[Kind] = &[
     k("system", "System", '\u{EC4A}', &["Rings", "Meters", "Strip", "Terminal", "Line"]),
     k("player", "Player", '\u{E8D6}', &["Card", "Wide", "Cover", "Slim", "Mond", "Summit"]),
     k("cpu", "Processor", '\u{E950}', &["Cores", "Graph"]),
-    k("gpu", "Graphics card", '\u{E7F4}', &[]),
+    k("gpu", "Graphics Card", '\u{E7F4}', &[]),
     k("network", "Network", '\u{E968}', &[]),
     k("storage", "Storage", '\u{EDA2}', &[]),
     k("visualizer", "Visualizer", '\u{E9E9}', &["Bars", "Mirrored", "Dots", "Mond"]),
     k("weather", "Weather", '\u{E753}', &[]),
-    k("processes", "Top apps", '\u{E71D}', &["By CPU", "By memory"]),
+    k("processes", "Top Apps", '\u{E71D}', &["By CPU", "By Memory"]),
     k("calendar", "Calendar", '\u{E787}', &[]),
     k("links", "Links", '\u{E71B}', &[]),
     k("custom", "Custom", '\u{E70F}', &[]),
@@ -58,7 +58,7 @@ const P: f32 = 18.0;
 /// What the System widget can show, and which of its styles have it.
 pub const PARTS: &[(&str, &str, &[u32])] = &[
     ("cpu", "Processor", &[0, 1, 2, 3, 4]),
-    ("gpu", "Graphics card", &[0, 1, 2, 3, 4]),
+    ("gpu", "Graphics Card", &[0, 1, 2, 3, 4]),
     ("ram", "Memory", &[0, 1, 2, 3, 4]),
     ("net", "Network", &[2, 3]),
     ("up", "Uptime", &[3]),
@@ -157,12 +157,12 @@ pub fn draw(cv: &mut Cv, ui: &mut Ui, w: &Widget, cfg: &Config, d: &Data) {
         "processes" => processes(cv, ui, w, d),
         "calendar" => calendar(cv, d),
         "custom" => custom::draw(cv, ui, w, cfg, d),
-        other => cv.label(&format!("Unknown widget \"{other}\""), b, 13.0, REG, cv.mid(), Al::C),
+        other => cv.label(&format!("Unknown Widget \"{other}\""), b, 13.0, REG, cv.mid(), Al::C),
     }
 }
 
 fn header(cv: &Cv, name: &str, right: &str) {
-    let name = if cv.terminal() { format!("> {}", name.to_lowercase()) } else { name.to_string() };
+    let name = if cv.terminal() { format!("> {name}") } else { name.to_string() };
     cv.label(&name, r(P, 13.0, W - 2.0 * P, 18.0), 12.0, MED, cv.mid(), Al::L);
     cv.label(right, r(P, 13.0, W - 2.0 * P, 18.0), 12.0, MED, cv.mid(), Al::R);
 }
@@ -326,17 +326,17 @@ fn cpu(cv: &Cv, ui: &mut Ui, w: &Widget, cfg: &Config, d: &Data) {
 fn gpu(cv: &Cv, ui: &mut Ui, cfg: &Config, d: &Data) {
     let s = &d.s;
     let clock = s.gpu_clock.map_or(String::new(), |c| format!("{:.2} GHz", c / 1000.0));
-    header(cv, if s.gpu_name.is_empty() { "Graphics card" } else { &s.gpu_name }, &clock);
+    header(cv, if s.gpu_name.is_empty() { "Graphics Card" } else { &s.gpu_name }, &clock);
     let Some(load) = s.gpu else {
-        cv.label("No NVIDIA driver or Afterburner data", r(P, 60.0, W - 2.0 * P, 40.0), 13.0, REG, cv.mid(), Al::L);
+        cv.label("No NVIDIA Driver Or Afterburner Data", r(P, 60.0, W - 2.0 * P, 40.0), 13.0, REG, cv.mid(), Al::L);
         return;
     };
     big_row(cv, cfg, load, s.gpu_temp, s.gpu_power, s.gpu_fan.map(|f| (format!("{f:.0}%"), "Fan")));
     let v: Vec<f32> = s.hist.gpu.iter().map(|v| v / 100.0).collect();
     cv.graph(r(P, 86.0, W - 2.0 * P, 46.0), &v, 60, cv.accent.a(0.9));
     let pct = ui.ease(id("vram", 0), s.vram_pct(), 9.0);
-    let used = if s.vram_total > 0 { format!("{} of {}", fmt::bytes(s.vram_used), fmt::bytes(s.vram_total)) } else { fmt::bytes(s.vram_used) };
-    cv.label("Video memory", r(P, 141.0, 140.0, 16.0), 12.0, REG, cv.mid(), Al::L);
+    let used = if s.vram_total > 0 { format!("{} Of {}", fmt::bytes(s.vram_used), fmt::bytes(s.vram_total)) } else { fmt::bytes(s.vram_used) };
+    cv.label("Video Memory", r(P, 141.0, 140.0, 16.0), 12.0, REG, cv.mid(), Al::L);
     cv.label(&used, r(P, 141.0, W - 2.0 * P, 16.0), 12.0, MED, cv.hi(), Al::R);
     cv.level(r(P, 163.0, W - 2.0 * P, 12.0), pct / 100.0, cv.accent.a(0.92));
 }
@@ -372,16 +372,16 @@ fn terminal(cv: &Cv, ui: &mut Ui, w: &Widget, cfg: &Config, d: &Data) {
     let name = |s: &str, y: f32| cv.label(s, r(P, y, 40.0, 21.0), 14.0, MED, cv.low().a(0.6), Al::L);
     let right = W - P;
     let rows = [
-        ("cpu", d.s.cpu, load(d.s.cpu), d.s.cpu_temp),
-        ("gpu", d.s.gpu.unwrap_or(0.0), d.s.gpu.map_or("–".into(), load), d.s.gpu_temp),
-        ("ram", d.s.ram_pct(), load(d.s.ram_pct()), None),
+        ("cpu", "CPU", d.s.cpu, load(d.s.cpu), d.s.cpu_temp),
+        ("gpu", "GPU", d.s.gpu.unwrap_or(0.0), d.s.gpu.map_or("–".into(), load), d.s.gpu_temp),
+        ("ram", "RAM", d.s.ram_pct(), load(d.s.ram_pct()), None),
     ];
     let mut at = 0;
     let mut next = || {
         at += 1;
         row(at - 1)
     };
-    for (n, (s, v, val, t)) in rows.iter().enumerate().filter(|x| w.shows(x.1 .0)) {
+    for (n, (_, s, v, val, t)) in rows.iter().enumerate().filter(|x| w.shows(x.1 .0)) {
         let y = next();
         name(s, y);
         let k = ui.ease(id("term", n), *v, 9.0);
@@ -394,13 +394,13 @@ fn terminal(cv: &Cv, ui: &mut Ui, w: &Widget, cfg: &Config, d: &Data) {
     }
     if w.shows("net") {
         let y = next();
-        name("net", y);
+        name("Net", y);
         cv.label(&format!("↓ {}", fmt::rate(d.s.down)), r(P + 42.0, y, 130.0, 21.0), 14.0, SEMI, cv.hi(), Al::L);
         cv.label(&format!("↑ {}", fmt::rate(d.s.up)), r(right - 120.0, y, 120.0, 21.0), 14.0, MED, cv.mid(), Al::R);
     }
     if w.shows("up") {
         let y = next();
-        name("up", y);
+        name("Up", y);
         cv.label(&fmt::uptime(d.s.uptime), r(P + 42.0, y, 200.0, 21.0), 14.0, MED, cv.mid(), Al::L);
     }
 }
@@ -409,8 +409,8 @@ fn terminal(cv: &Cv, ui: &mut Ui, w: &Widget, cfg: &Config, d: &Data) {
 fn stat_line(cv: &Cv, w: &Widget, cfg: &Config, d: &Data, b: R) {
     let deg = |t: Option<f32>| t.map(|v| fmt::temp(Some(v), cfg.general.fahrenheit)).unwrap_or_default();
     let mut parts: Vec<(String, Col)> = vec![];
-    for (n, v, t) in [("cpu", Some(d.s.cpu), d.s.cpu_temp), ("gpu", d.s.gpu, d.s.gpu_temp), ("ram", Some(d.s.ram_pct()), None)] {
-        let Some(v) = v.filter(|_| w.shows(n)) else { continue };
+    for (key, n, v, t) in [("cpu", "CPU", Some(d.s.cpu), d.s.cpu_temp), ("gpu", "GPU", d.s.gpu, d.s.gpu_temp), ("ram", "RAM", Some(d.s.ram_pct()), None)] {
+        let Some(v) = v.filter(|_| w.shows(key)) else { continue };
         parts.push((format!("{}{n} ", if parts.is_empty() { "" } else { "    " }), cv.text.a(0.66)));
         parts.push((load(v), cv.hi()));
         if t.is_some() && w.shows("temp") {
@@ -418,7 +418,7 @@ fn stat_line(cv: &Cv, w: &Widget, cfg: &Config, d: &Data, b: R) {
         }
     }
     if let Some(p) = d.s.battery {
-        parts.push(("    battery ".into(), cv.text.a(0.66)));
+        parts.push(("    Battery ".into(), cv.text.a(0.66)));
         parts.push((format!("{p}%"), cv.hi()));
     }
     let w = |s: &str| cv.width(s, 15.0, MED);
@@ -514,7 +514,7 @@ fn storage(cv: &Cv, ui: &mut Ui, d: &Data) {
         let g = ui.glow(id("disk", i), h.hover);
         cv.fill(row, 10.0, cv.text.a(0.07 * g));
         cv.label(&format!("{}:  {}", k.letter, k.label), r(P, y, 170.0, 18.0), 13.0, MED, cv.hi(), Al::L);
-        cv.label(&format!("{} free", fmt::bytes(k.total - k.used)), r(P, y, W - 2.0 * P, 18.0), 12.0, REG, cv.mid(), Al::R);
+        cv.label(&format!("{} Free", fmt::bytes(k.total - k.used)), r(P, y, W - 2.0 * P, 18.0), 12.0, REG, cv.mid(), Al::R);
         cv.level(r(P, y + 23.0, W - 2.0 * P, 10.0), k.used as f32 / k.total as f32, cv.accent.a(0.92));
         if h.clicked {
             ui.acts.push(Act::Open(format!("{}:\\", k.letter)));
@@ -583,7 +583,7 @@ fn timeline(cv: &Cv, ui: &mut Ui, d: &Data, b: R, c: Col) {
 fn track<'a>(d: &'a Data) -> (&'a str, &'a str) {
     let m = &d.media;
     match (m.active, m.artist.is_empty()) {
-        (false, _) => ("Nothing playing", "Start a song or video"),
+        (false, _) => ("Nothing Playing", "Start A Song Or Video"),
         (_, true) => (&m.title, &m.app),
         _ => (&m.title, &m.artist),
     }
@@ -806,9 +806,9 @@ fn sky(cv: &Cv, code: u32, day: bool, cx: f32, cy: f32, s: f32) {
 
 fn weather(cv: &Cv, ui: &mut Ui, d: &Data, b: R) {
     let Some(w) = &d.weather else {
-        let msg = d.weather_error.as_deref().unwrap_or("No city set");
+        let msg = d.weather_error.as_deref().unwrap_or("No City Set");
         cv.label(msg, r(P, 18.0, W - 2.0 * P, 22.0), 15.0, SEMI, cv.hi(), Al::L);
-        let hint = if d.weather_error.as_deref() == Some("Can't reach the weather service") { "Trying again shortly" } else { "Choose one in Settings" };
+        let hint = if d.weather_error.as_deref() == Some("Can't Reach The Weather Service") { "Trying Again Shortly" } else { "Choose One In Settings" };
         cv.label(hint, r(P, 42.0, W - 2.0 * P, 20.0), 12.0, REG, cv.mid(), Al::L);
         if ui.hit(id("weather", 0), b).clicked {
             ui.acts.push(Act::Settings);
@@ -820,7 +820,7 @@ fn weather(cv: &Cv, ui: &mut Ui, d: &Data, b: R) {
     cv.label(&n, r(P + 64.0, 20.0, 100.0, 48.0), 40.0, SEMI, cv.hi(), Al::L);
     cv.label(&w.city, r(P + 130.0, 19.0, W - 2.0 * P - 130.0, 18.0), 14.0, SEMI, cv.hi(), Al::R);
     cv.label(weather_text(w.code), r(P + 130.0, 37.0, W - 2.0 * P - 130.0, 17.0), 12.0, REG, cv.mid(), Al::R);
-    cv.label(&format!("Feels {:.0}°, wind {:.0}", w.feels, w.wind), r(P + 130.0, 54.0, W - 2.0 * P - 130.0, 17.0), 12.0, REG, cv.mid(), Al::R);
+    cv.label(&format!("Feels {:.0}°, Wind {:.0}", w.feels, w.wind), r(P + 130.0, 54.0, W - 2.0 * P - 130.0, 17.0), 12.0, REG, cv.mid(), Al::R);
     cv.fill(r(P, 82.0, W - 2.0 * P, 1.0), 0.0, cv.text.a(0.12));
     let col = (W - 2.0 * P) / w.days.len().max(1) as f32;
     for (i, (wd, code, hi, lo)) in w.days.iter().enumerate() {
@@ -833,7 +833,7 @@ fn weather(cv: &Cv, ui: &mut Ui, d: &Data, b: R) {
 
 fn processes(cv: &Cv, ui: &mut Ui, w: &Widget, d: &Data) {
     let mem = w.variant == 1;
-    header(cv, "Top apps", if mem { "Memory" } else { "CPU" });
+    header(cv, "Top Apps", if mem { "Memory" } else { "CPU" });
     let mut v: Vec<_> = d.s.procs.iter().collect();
     if mem {
         v.sort_by(|a, b| b.mem.cmp(&a.mem));

@@ -23,13 +23,13 @@ pub enum At {
 }
 
 pub const LAYOUTS: &[(&str, &str)] = &[
-    ("Mond", "The day in wide letters, song below"),
-    ("Summit", "Greeting, day, song and icons"),
-    ("Terminal", "Plain text status rows and music"),
-    ("Minimal", "Day, one line of stats, music"),
-    ("Essential", "Clock, system and player, one column"),
-    ("Performance", "Full processor and graphics detail"),
-    ("Showcase", "Spread to the corners, player below"),
+    ("Mond", "The Day In Wide Letters, Song Below"),
+    ("Summit", "Greeting, Day, Song And Icons"),
+    ("Terminal", "Plain Text Status Rows And Music"),
+    ("Minimal", "Day, One Line Of Stats, Music"),
+    ("Essential", "Clock, System And Player, One Column"),
+    ("Performance", "Full Processor And Graphics Detail"),
+    ("Showcase", "Spread To The Corners, Player Below"),
 ];
 
 const MARGIN: f32 = 28.0;

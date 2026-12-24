@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! Radon: glass widgets, a taskbar and a Start menu for Windows 11.
+//! Nihonium: glass widgets, a taskbar and a Start menu for Windows 11.
 //!
 //! One UI thread owns every window. The window procedure only queues messages; `App`
 //! drains the queue, so no handler ever runs while another one is borrowing state.
@@ -16,6 +16,7 @@ mod sensors;
 mod services;
 mod settings;
 mod shell;
+mod tray;
 mod ui;
 mod widgets;
 
@@ -58,8 +59,8 @@ const WM_SHOW: u32 = WM_APP + 6;
 const WM_FAKE: u32 = WM_APP + 7;
 
 // The demo build can run beside the real one.
-const HOST_CLASS: PCWSTR = if cfg!(feature = "demo") { w!("RadonDemoHost") } else { w!("RadonHost") };
-const MUTEX: PCWSTR = if cfg!(feature = "demo") { w!("RadonDemoInstance") } else { w!("RadonSingleInstance") };
+const HOST_CLASS: PCWSTR = if cfg!(feature = "demo") { w!("NihoniumDemoHost") } else { w!("NihoniumHost") };
+const MUTEX: PCWSTR = if cfg!(feature = "demo") { w!("NihoniumDemoInstance") } else { w!("NihoniumSingleInstance") };
 
 const HK_LAUNCHER: i32 = 1;
 const HK_CONTROLS: i32 = 2;
@@ -149,6 +150,7 @@ enum Role {
     Bar,
     Dock,
     Tip,
+    Tray,
     Preview,
     Settings,
     Controls,
@@ -157,7 +159,7 @@ enum Role {
 }
 
 impl Role {
-    /// Menus that close as soon as something else is clicked.
+    /// Menus that open from the taskbar, one at a time.
     fn is_menu(self) -> bool {
         matches!(self, Role::Controls | Role::Clock | Role::Start)
     }
@@ -237,6 +239,10 @@ struct App {
     work: R,
     fullscreen: Option<isize>,
     peek_until: Option<Instant>,
+    /// What the open tray shows, and its pictures.
+    tray: Option<(std::sync::Arc<tray::Shown>, Vec<Option<windows::Win32::Graphics::Direct2D::ID2D1Bitmap1>>)>,
+    /// A menu shown beside the settings to try a style on.
+    sampling: Option<Role>,
     dock_hidden: bool,
     dock_away: Option<Instant>,
     guard: bool,
@@ -386,6 +392,8 @@ impl App {
             work: R::default(),
             fullscreen: None,
             peek_until: None,
+            tray: None,
+            sampling: None,
             dock_hidden: false,
             dock_away: None,
             guard: false,
@@ -493,25 +501,25 @@ impl App {
     }
 
     fn create(&mut self, role: Role) -> Result<usize> {
-        let (mut ex, mut title) = (WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW, w!("Radon"));
+        let (mut ex, mut title) = (WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW, w!("Nihonium"));
         match role {
             Role::Widget(_) => ex |= WS_EX_NOACTIVATE,
-            Role::Bar | Role::Dock | Role::Preview => ex |= WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+            Role::Bar | Role::Dock | Role::Preview | Role::Tray => ex |= WS_EX_NOACTIVATE | WS_EX_TOPMOST,
             Role::Tip => ex |= WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT,
             Role::Settings => {
-                ex = WS_EX_NOREDIRECTIONBITMAP | WS_EX_APPWINDOW;
-                title = w!("Radon settings");
+                ex = WS_EX_NOREDIRECTIONBITMAP | WS_EX_APPWINDOW | WS_EX_TOPMOST;
+                title = w!("Nihonium Settings");
             }
             Role::Controls | Role::Clock | Role::Start => ex |= WS_EX_TOPMOST,
         }
         unsafe {
             let inst = GetModuleHandleW(None)?;
-            let h = CreateWindowExW(ex, w!("RadonWindow"), title, WS_POPUP, 0, 0, 10, 10, None, None, Some(inst.into()), None)?;
+            let h = CreateWindowExW(ex, w!("NihoniumWindow"), title, WS_POPUP, 0, 0, 10, 10, None, None, Some(inst.into()), None)?;
             let on = 1u32;
             // Both are needed for blur behind a window with no frame of its own.
             let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const u32 as _, 4);
             let _ = DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &on as *const u32 as _, 4);
-            if matches!(role, Role::Widget(_) | Role::Bar | Role::Dock | Role::Preview) {
+            if matches!(role, Role::Widget(_) | Role::Bar | Role::Dock | Role::Preview | Role::Tray) {
                 let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const u32 as _, 4);
             }
             if role == Role::Tip {
@@ -582,7 +590,7 @@ impl App {
             .filter(|r| match r {
                 Role::Widget(id) => !wanted.contains(id),
                 Role::Bar => !self.cfg.bar.enabled,
-                Role::Dock | Role::Tip | Role::Preview => !self.cfg.dock.enabled,
+                Role::Dock | Role::Tip | Role::Preview | Role::Tray => !self.cfg.dock.enabled,
                 _ => false,
             })
             .collect();
@@ -726,7 +734,7 @@ impl App {
             && c.tweaks.hide_taskbar
             && !c.dock.auto_hide
             && panels::plan(&self.g, c, &self.data).h * c.theme.scale <= 48.5
-            // Space held on every screen would leave an empty strip on the ones without Radon.
+            // Space held on every screen would leave an empty strip on the ones without Nihonium.
             && screens().len() == 1
             && shell::taskbar_holds_space(primary().2)
     }
@@ -743,7 +751,8 @@ impl App {
         let plan = panels::plan(&self.g, &self.cfg, &self.data);
         let (reserve, thick) = match role {
             Role::Bar => (self.cfg.bar.reserve_space, self.cfg.bar.height),
-            _ => (self.cfg.dock.reserve_space && !self.cfg.dock.auto_hide && !self.borrows(), plan.h),
+            // A floating bar keeps some air between itself and maximized windows.
+            _ => (self.cfg.dock.reserve_space && !self.cfg.dock.auto_hide && !self.borrows(), plan.h + if plan.h > plan.plate.h { 7.0 } else { 0.0 }),
         };
         unsafe {
             let mut d = APPBARDATA { cbSize: std::mem::size_of::<APPBARDATA>() as u32, hWnd: h, uCallbackMessage: WM_APPBAR, ..Default::default() };
@@ -789,10 +798,15 @@ impl App {
             }
             return;
         }
+        if role.is_menu() {
+            for other in [Role::Start, Role::Clock, Role::Controls] {
+                self.close(other);
+            }
+        }
         let c = cursor();
         let under = monitor(unsafe { MonitorFromPoint(POINT { x: c.0, y: c.1 }, MONITOR_DEFAULTTONEAREST) });
         let docked = self.cfg.bar.enabled || self.cfg.dock.enabled;
-        let (full, work, _, dpi) = if (role.is_menu() && docked) || std::env::var_os("RADON_PIN_PANELS").is_some() { primary() } else { under };
+        let (full, work, _, dpi) = if (role.is_menu() && docked) || std::env::var_os("NIHONIUM_PIN_PANELS").is_some() { primary() } else { under };
         match role {
             Role::Start => self.start = Default::default(),
             Role::Clock => self.cal = Default::default(),
@@ -851,7 +865,76 @@ impl App {
         self.wins[i].scene.appear(&self.g, 0.97, 200);
     }
 
-    /// The Windows key opened the Windows Start menu: show Radon's in its place.
+    /// Opens a menu beside the settings, so a style can be seen on the real thing.
+    fn sample(&mut self, role: Role) {
+        if self.find(role).is_none() {
+            self.open_panel(role);
+        }
+        let (Some(s), Some(m)) = (self.find(Role::Settings), self.find(role)) else { return };
+        self.sampling = Some(role);
+        let (at, size, own) = (self.wins[s].pos, self.wins[s].px, self.wins[m].px);
+        let h = self.wins[s].hwnd;
+        let (_, work, ..) = monitor(unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) });
+        let right = at.0 + size.0 + 14;
+        let left = at.0 - own.0 - 14;
+        let x = if (right + own.0) as f32 <= work.x + work.w {
+            right
+        } else if left as f32 >= work.x {
+            left
+        } else {
+            // No room on either side: the settings give way as far as the screen allows.
+            self.place(s, (work.x + work.w) as i32 - size.0, at.1, size.0, size.1);
+            work.x as i32
+        };
+        self.place(m, x, at.1, own.0, own.1);
+        self.wins[m].dirty = true;
+        unsafe {
+            let _ = SetForegroundWindow(h);
+        }
+    }
+
+    /// Opens, redraws or closes the glass behind Windows' tray icons.
+    fn sync_tray(&mut self) {
+        let Some(t) = tray::shown() else {
+            if self.tray.take().is_some() {
+                self.close(Role::Tray);
+            }
+            return;
+        };
+        let maps = match self.tray.take() {
+            Some((old, maps)) if old.icons == t.icons => maps,
+            _ => t.icons.iter().map(|i| self.g.bitmap((i.at.right - i.at.left) as u32, (i.at.bottom - i.at.top) as u32, &i.px).ok()).collect(),
+        };
+        let v = || t.icons.iter().map(|i| i.at);
+        let scale = self.find(Role::Dock).map_or(primary().3, |i| self.wins[i].scale);
+        let m = (18.0 * scale).round() as i32;
+        let (l, top) = (v().map(|b| b.left).min().unwrap_or(0) - m, v().map(|b| b.top).min().unwrap_or(0) - m);
+        let (rt, bot) = (v().map(|b| b.right).max().unwrap_or(0) + m, v().map(|b| b.bottom).max().unwrap_or(0) + m);
+        self.tray = Some((t.clone(), maps));
+        let is_new = self.find(Role::Tray).is_none();
+        let Ok(i) = self.find(Role::Tray).map(Ok).unwrap_or_else(|| self.create(Role::Tray)) else { return };
+        self.wins[i].scale = scale;
+        self.place(i, l, top, rt - l, bot - top);
+        self.paint(i);
+        if is_new {
+            unsafe {
+                let _ = SetWindowPos(self.wins[i].hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            }
+            self.wins[i].scene.appear(&self.g, 0.97, 160);
+            tray::raise();
+        }
+    }
+
+    /// The settings closed: a menu that was only there to try a style goes too.
+    fn end_sample(&mut self, closed: Role) {
+        if closed == Role::Settings {
+            if let Some(r) = self.sampling.take() {
+                self.close(r);
+            }
+        }
+    }
+
+    /// The Windows key opened the Windows Start menu: show Nihonium's in its place.
     fn windows_key(&mut self) {
         self.toggle_panel(Role::Start);
         match self.find(Role::Start) {
@@ -899,7 +982,7 @@ impl App {
         ui.changed = false;
 
         let size = (px.0 as f32 / scale, px.1 as f32 / scale);
-        let App { g, cfg, data, wins, settings, start, controls, cal, taskbar, tip, peek, front, .. } = self;
+        let App { g, cfg, data, wins, settings, start, controls, cal, taskbar, tip, peek, front, tray, .. } = self;
         let theme = cfg.theme.clone();
         let win = &wins[i];
         let mut area = gfx::r(0.0, 0.0, px.0 as f32, px.1 as f32);
@@ -922,7 +1005,7 @@ impl App {
             }
             Role::Settings => (18.0 * scale, theme.frost.max(0.9)),
             Role::Start => menu(&cfg.dock.start_look),
-            Role::Controls | Role::Clock | Role::Tip | Role::Preview => menu(&cfg.dock.panel_look),
+            Role::Controls | Role::Clock | Role::Tip | Role::Preview | Role::Tray => menu(&cfg.dock.panel_look),
         };
         let _ = win.scene.frost(area, radius, frost);
         let result = win.scene.draw(g, scale, &theme, |cv| match role {
@@ -950,6 +1033,11 @@ impl App {
             Role::Tip => {
                 if let Some((t, _)) = tip {
                     panels::tip(cv, size.0, size.1, cfg, data, t);
+                }
+            }
+            Role::Tray => {
+                if let Some((t, maps)) = tray {
+                    panels::tray_icons(cv, size, win.pos, scale, cfg, data, t, maps);
                 }
             }
             Role::Preview => {
@@ -1030,12 +1118,12 @@ impl App {
                 self.end_hover();
                 match t.trim() {
                     "" => {}
-                    "radon:power" => self.power_menu(),
-                    "radon:sleep" => shell::power(ui::Power::Sleep),
-                    "radon:lock" => shell::power(ui::Power::Lock),
-                    "radon:start" => self.toggle_panel(Role::Start),
-                    "radon:controls" => self.toggle_panel(Role::Controls),
-                    "radon:settings" => self.open_panel(Role::Settings),
+                    "nihonium:power" => self.power_menu(),
+                    "nihonium:sleep" => shell::power(ui::Power::Sleep),
+                    "nihonium:lock" => shell::power(ui::Power::Lock),
+                    "nihonium:start" => self.toggle_panel(Role::Start),
+                    "nihonium:controls" => self.toggle_panel(Role::Controls),
+                    "nihonium:settings" => self.open_panel(Role::Settings),
                     t => shell::open(t),
                 }
             }
@@ -1143,13 +1231,14 @@ impl App {
                         let _ = unsafe { GetWindowRect(self.wins[i].hwnd, &mut b) };
                         (x.clamp(b.left, b.right.max(b.left)), b.top)
                     });
-                    shell::open_tray(x, y - 8);
+                    tray::toggle(x, y + 4, wake);
                 }
             }
             Act::Settings => self.open_panel(Role::Settings),
             Act::Start if self.cfg.dock.own_start => self.toggle_panel(Role::Start),
             Act::Start => shell::start_menu(),
             Act::Controls => self.toggle_panel(Role::Controls),
+            Act::Sample(start) => self.sample(if start { Role::Start } else { Role::Controls }),
             Act::CloseSelf => self.close(from),
             Act::Edit(id) => {
                 self.settings.page = 1;
@@ -1367,10 +1456,10 @@ impl App {
     fn dock_menu(&mut self, n: usize) {
         self.end_hover();
         let Some(item) = self.data.dock.get(n).cloned() else { return };
-        let mut items = vec![(1, "Open new window", false), (2, if item.pinned { "Unpin from taskbar" } else { "Pin to taskbar" }, false)];
+        let mut items = vec![(1, "Open New Window", false), (2, if item.pinned { "Unpin From Taskbar" } else { "Pin To Taskbar" }, false)];
         if !item.windows.is_empty() {
             items.push((0, "", false));
-            items.push((3, if item.windows.len() > 1 { "Close all windows" } else { "Close window" }, false));
+            items.push((3, if item.windows.len() > 1 { "Close All Windows" } else { "Close Window" }, false));
         }
         match self.menu(&items) {
             1 => shell::open(&item.key),
@@ -1390,11 +1479,11 @@ impl App {
     /// Right-click on an empty part of the taskbar.
     fn bar_menu(&mut self) {
         self.end_hover();
-        let mut items = vec![(1, "Task Manager", false), (2, "Notifications", false), (3, "Show desktop", false), (7, "Show or hide desktop icons", false), (0, "", false)];
+        let mut items = vec![(1, "Task Manager", false), (2, "Notifications", false), (3, "Show Desktop", false), (7, "Show Or Hide Desktop Icons", false), (0, "", false)];
         if self.cfg.tweaks.hide_taskbar {
-            items.push((4, "Show tray icons", false));
+            items.push((4, "Show Tray Icons", false));
         }
-        items.extend([(5, "Window previews", self.cfg.dock.previews), (6, "Taskbar settings", false)]);
+        items.extend([(5, "Window Previews", self.cfg.dock.previews), (6, "Taskbar Settings", false)]);
         match self.menu(&items) {
             1 => shell::open("taskmgr.exe"),
             2 => shell::notifications(),
@@ -1418,10 +1507,10 @@ impl App {
     fn app_menu(&mut self, key: String, name: String) {
         let on_bar = self.data.dock.iter().find(|d| d.pinned && (d.key == key || d.name == name)).map(|d| d.key.clone());
         let on_start = self.cfg.dock.start_pins.contains(&key);
-        let mut items = vec![(1, "Open", false), (2, "Run as administrator", false), (0, "", false)];
-        items.push((3, if on_bar.is_some() { "Unpin from taskbar" } else { "Pin to taskbar" }, false));
+        let mut items = vec![(1, "Open", false), (2, "Run As Administrator", false), (0, "", false)];
+        items.push((3, if on_bar.is_some() { "Unpin From Taskbar" } else { "Pin To Taskbar" }, false));
         if on_bar.is_none() {
-            items.push((4, if on_start { "Unpin from Start" } else { "Pin to Start" }, false));
+            items.push((4, if on_start { "Unpin From Start" } else { "Pin To Start" }, false));
         }
         let pick = self.menu(&items);
         // The popup took the focus; that alone shouldn't close Start.
@@ -1456,7 +1545,7 @@ impl App {
 
     fn power_menu(&mut self) {
         use ui::Power::*;
-        match self.menu(&[(1, "Lock", false), (2, "Sleep", false), (3, "Restart", false), (4, "Shut down", false)]) {
+        match self.menu(&[(1, "Lock", false), (2, "Sleep", false), (3, "Restart", false), (4, "Shut Down", false)]) {
             1 => shell::power(Lock),
             2 => shell::power(Sleep),
             3 => shell::power(Restart),
@@ -1470,13 +1559,13 @@ impl App {
         let items = [
             (1, "Customize", false),
             (0, "", false),
-            (6, "Centre across", false),
-            (7, "Centre up and down", false),
-            (2, "Lock position", w.locked),
-            (3, "Keep above other windows", w.on_top),
+            (6, "Centre Across", false),
+            (7, "Centre Up And Down", false),
+            (2, "Lock Position", w.locked),
+            (3, "Keep Above Other Windows", w.on_top),
             (0, "", false),
-            (4, "Hide widget", false),
-            (5, "Radon settings", false),
+            (4, "Hide Widget", false),
+            (5, "Nihonium Settings", false),
         ];
         let pick = self.menu(&items);
         if let (6 | 7, Some(i)) = (pick, self.find(Role::Widget(id))) {
@@ -1508,7 +1597,7 @@ impl App {
 
     fn tray_menu(&mut self) {
         let g = &self.cfg.general;
-        let items = [(1, "Settings", false), (2, "Start menu", false), (3, "Controls", false), (0, "", false), (4, "Lock all widgets", g.lock_layout), (0, "", false), (5, "Quit Radon", false)];
+        let items = [(1, "Settings", false), (2, "Start Menu", false), (3, "Controls", false), (0, "", false), (4, "Lock All Widgets", g.lock_layout), (0, "", false), (5, "Quit Nihonium", false)];
         match self.menu(&items) {
             1 => self.open_panel(Role::Settings),
             2 => self.open_panel(Role::Start),
@@ -1651,11 +1740,14 @@ impl App {
                 self.paint(i);
             }
             WM_ACTIVATE if wp & 0xFFFF == 0 => {
-                if role.is_menu() {
+                if role.is_menu() && self.cfg.dock.close_outside {
                     self.close(role);
                 }
             }
-            WM_CLOSE => self.close(role),
+            WM_CLOSE => {
+                self.close(role);
+                self.end_sample(role);
+            }
             WM_DPICHANGED | WM_PAINT => match role {
                 Role::Widget(id) if m == WM_DPICHANGED && self.drag.is_none() => self.fit_widget(i, id),
                 _ => self.wins[i].dirty = true,
@@ -1699,7 +1791,10 @@ impl App {
 
     fn host_message(&mut self, m: u32, wp: usize, lp: isize) {
         match m {
-            WM_WAKE => self.collect(),
+            WM_WAKE => {
+                self.collect();
+                self.sync_tray();
+            }
             WM_SPECTRUM => {
                 self.data.bands = *self.spectrum.bands.lock().unwrap();
                 let ids: Vec<u32> = self.cfg.widgets.iter().filter(|w| widgets::uses_spectrum(w)).map(|w| w.id).collect();
@@ -1881,7 +1976,7 @@ impl App {
             Role::Dock => icons || news,
             Role::Start => icons || !fresh,
             Role::Controls => news,
-            Role::Tip | Role::Preview | Role::Clock => false,
+            Role::Tip | Role::Preview | Role::Clock | Role::Tray => false,
             _ => true,
         });
     }
@@ -1956,7 +2051,7 @@ impl App {
             self.frames.apply(&self.cfg.tweaks, &self.dock_model.windows);
         }
         if self.cfg.tweaks.hide_taskbar {
-            if self.peek_until.is_some() && shell::tray_open() {
+            if self.peek_until.is_some() && tray::is_open() {
                 self.peek_until = Some(Instant::now() + Duration::from_millis(700));
             }
             if self.peek_until.is_some_and(|t| t < Instant::now()) {
@@ -2178,7 +2273,7 @@ impl App {
                     continue;
                 }
                 match parse_hotkey(s) {
-                    None => self.data.notices.push(format!("\"{s}\" isn't a shortcut Radon understands.")),
+                    None => self.data.notices.push(format!("\"{s}\" isn't a shortcut Nihonium understands.")),
                     Some((m, k)) => {
                         if RegisterHotKey(host, n as i32 + 1, m | MOD_NOREPEAT, k as u32).is_err() {
                             self.data.notices.push(format!("{s} is already used by another program."));
@@ -2306,7 +2401,7 @@ static DEMO_START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 /// Screenshots for the public show stand-ins for this PC's apps and networks.
 #[cfg(feature = "demo")]
 fn posing() -> bool {
-    std::env::var_os("RADON_POSE").is_some()
+    std::env::var_os("NIHONIUM_POSE").is_some()
 }
 
 #[cfg(feature = "demo")]
@@ -2324,7 +2419,7 @@ fn demo_net() -> net::Net {
         bluetooth: Some(true),
         networks: vec![n("Home", 92, true, true), n("Home 5G", 74, true, false), n("Library", 48, false, false), n("Cafe Aurora", 30, false, false)],
         devices: vec![d("Headphones", true, 4, true), d("Keyboard", true, 5, false), d("Speaker", false, 4, true)],
-        outputs: vec![net::Output { id: "1".into(), name: "Headphones".into(), current: true }, net::Output { id: "2".into(), name: "Desk speakers".into(), current: false }],
+        outputs: vec![net::Output { id: "1".into(), name: "Headphones".into(), current: true }, net::Output { id: "2".into(), name: "Desk Speakers".into(), current: false }],
         online: true,
         ..Default::default()
     }
@@ -2365,7 +2460,7 @@ fn tray_data() -> NOTIFYICONDATAW {
     let mut d = NOTIFYICONDATAW { cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd(HOST.load(Ordering::Relaxed)), uID: 1, ..Default::default() };
     d.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     d.uCallbackMessage = WM_TRAY;
-    for (a, b) in d.szTip.iter_mut().zip("Radon".encode_utf16()) {
+    for (a, b) in d.szTip.iter_mut().zip("Nihonium".encode_utf16()) {
         *a = b;
     }
     unsafe {
@@ -2455,7 +2550,7 @@ fn run() -> Result<()> {
 
         let inst = GetModuleHandleW(None)?;
         let icon = LoadIconW(Some(inst.into()), PCWSTR(1 as _)).unwrap_or_default();
-        for name in [w!("RadonWindow"), HOST_CLASS] {
+        for name in [w!("NihoniumWindow"), HOST_CLASS] {
             RegisterClassExW(&WNDCLASSEXW {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(wndproc),
@@ -2466,7 +2561,7 @@ fn run() -> Result<()> {
             });
         }
         // A real (hidden) top-level window: message-only windows miss TaskbarCreated.
-        let host = CreateWindowExW(WS_EX_TOOLWINDOW, HOST_CLASS, w!("Radon host"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None)?;
+        let host = CreateWindowExW(WS_EX_TOOLWINDOW, HOST_CLASS, w!("Nihonium Host"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None)?;
         HOST.store(host.0 as isize, Ordering::Relaxed);
         let _ = RegisterShellHookWindow(host);
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);

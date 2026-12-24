@@ -33,15 +33,16 @@ const TINTS: &[&str] = &["#050608", "#000000", "#14161A", "#060B1E", "#04140F", 
 
 /// Name, what it is, title font, text font.
 const FONT_SETS: &[(&str, &str, &str, &str)] = &[
-    ("Mixed", "Arrancar and Consolas", "Arrancar", "Consolas"),
+    ("Mixed", "Arrancar And Consolas", "Arrancar", "Consolas"),
     ("Terminal", "Consolas", "Consolas", "Consolas"),
     ("Pixel", "Departure Mono", "Departure Mono", "Departure Mono"),
-    ("Classy", "Arrancar and Palatino", "Arrancar", "Palatino Linotype"),
+    ("Classy", "Arrancar And Palatino", "Arrancar", "Palatino Linotype"),
 ];
-const TERMINAL: &[&str] = &["Consolas", "Departure Mono", "Cascadia Mono", "JetBrains Mono", "Geist Mono", "Lucida Console"];
+const TERMINAL: &[&str] = &["Consolas", "Cascadia Mono", "JetBrains Mono", "Geist Mono", "Lucida Console"];
+const PIXEL: &[&str] = &["Departure Mono", "Monocraft", "VT323", "Pixelify Sans"];
 const CLASSY: &[&str] = &["Arrancar", "Palatino Linotype", "Georgia", "Constantia", "Sitka Display", "Gabriola"];
 
-pub const REPO: &str = "https://github.com/hxypa/radon";
+pub const REPO: &str = "https://github.com/hxypa/nihonium";
 
 #[derive(Default)]
 pub struct Settings {
@@ -78,7 +79,7 @@ impl Form<'_, '_> {
         self.cv.label(s, r(self.x, self.y, self.w, 18.0), 12.0, REG, self.cv.mid(), Al::L);
         self.y += 24.0;
     }
-    /// Tells how to add a font that can't be shipped with Radon.
+    /// Tells how to add a font that can't be shipped with Nihonium.
     fn get_font(&mut self, name: &str, why: &str, url: &str) {
         let (cv, b) = (self.cv, r(self.x, self.y, self.w, 78.0));
         cv.fill(b, 10.0, cv.text.a(0.05));
@@ -86,10 +87,10 @@ impl Form<'_, '_> {
         if self.ui.button(cv, &format!("Get {name}"), r(b.x + 14.0, b.y + 36.0, 130.0, 30.0), false) {
             self.ui.acts.push(Act::Open(url.into()));
         }
-        if self.ui.button(cv, "Open fonts folder", r(b.x + 154.0, b.y + 36.0, 150.0, 30.0), false) {
+        if self.ui.button(cv, "Open Fonts Folder", r(b.x + 154.0, b.y + 36.0, 150.0, 30.0), false) {
             self.ui.acts.push(Act::FontsFolder);
         }
-        cv.label("Drop the font file in; it loads by itself.", r(b.x + 318.0, b.y + 36.0, b.w - 330.0, 30.0), 12.0, REG, cv.mid(), Al::L);
+        cv.label("Drop The Font File In; It Loads By Itself.", r(b.x + 318.0, b.y + 36.0, b.w - 330.0, 30.0), 12.0, REG, cv.mid(), Al::L);
         self.y += 94.0;
     }
     fn gap(&mut self, h: f32) {
@@ -218,9 +219,12 @@ pub fn draw(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Data)
     cv.glass(r(0.0, 0.0, w, h), radius, &cfg.theme, cfg.theme.opacity.max(0.80));
     cv.fill(r(SIDE, 1.0, 1.0, h - 2.0), 0.0, cv.text.a(0.09));
 
-    cv.ring(32.0, 34.0, 9.0, 3.0, cv.text.a(0.30));
-    cv.arc(32.0, 34.0, 9.0, 0.0, 250.0, 3.0, cv.hi());
-    cv.label("Radon", r(52.0, 20.0, 100.0, 28.0), 17.0, SEMI, cv.hi(), Al::L);
+    // The same tile as the program's icon.
+    let tile = r(18.0, 20.0, 28.0, 28.0);
+    cv.fill(tile, 7.0, cv.text.a(0.10));
+    cv.stroke(tile.inset(0.5), 6.5, 1.0, cv.text.a(0.45));
+    cv.text_in("Consolas", "Nh", tile, 17.0, 700, cv.hi(), Al::C);
+    cv.label("Nihonium", r(52.0, 20.0, 100.0, 28.0), 17.0, SEMI, cv.hi(), Al::L);
 
     for (i, (name, icon)) in PAGES.iter().enumerate() {
         let b = r(12.0, 68.0 + 40.0 * i as f32, SIDE - 24.0, 36.0);
@@ -236,7 +240,7 @@ pub fn draw(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Data)
             ui.values.insert(id("page-body", 5), 0.0);
         }
     }
-    if ui.button(cv, "Quit Radon", r(12.0, h - 46.0, SIDE - 24.0, 32.0), false) {
+    if ui.button(cv, "Quit Nihonium", r(12.0, h - 46.0, SIDE - 24.0, 32.0), false) {
         ui.acts.push(Act::Quit);
     }
     if ui.icon_button(cv, "close", '\u{E8BB}', r(w - 44.0, 12.0, 30.0, 30.0), 11.0) || (ui.key(VK_ESCAPE) && ui.focus == 0) {
@@ -347,7 +351,7 @@ fn presets(f: &mut Form, st: &mut Settings, cfg: &mut Config, d: &Data, view: R,
     let at = hovered.or(LAYOUTS.iter().position(|l| l.0 == cfg.layout));
     f.note(match at {
         Some(n) if n < LAYOUTS.len() => LAYOUTS[n].1,
-        _ => "Your own arrangement. Presets replace it, and it stays here to go back to.",
+        _ => "Your Own Arrangement. Presets Replace It, And It Stays Here To Go Back To.",
     });
     f.gap(8.0);
 
@@ -359,10 +363,10 @@ fn presets(f: &mut Form, st: &mut Settings, cfg: &mut Config, d: &Data, view: R,
         let summit = cfg.layout == "Summit";
         let s = &mut cfg.style;
         if !summit && s.day_font.is_empty() && !cv.g.usable("Anurati") {
-            f.get_font("Anurati", "Mond's own lettering for the day, Anurati, can't be shipped with Radon.", "https://befonts.com/anurati-font.html");
+            f.get_font("Anurati", "Mond's Own Lettering For The Day, Anurati, Can't Be Shipped With Nihonium.", "https://befonts.com/anurati-font.html");
         }
         f.slider("Size", &mut s.size, 0.5, 1.8, pct);
-        f.slider("Letter spacing", &mut s.spacing, 0.0, 2.5, pct);
+        f.slider("Letter Spacing", &mut s.spacing, 0.0, 2.5, pct);
         f.color("Colour", ACCENTS, &mut s.color);
         f.color("Digits", ACCENTS, &mut s.accent);
         let sets = [("", ""), ("Consolas", "Consolas"), ("Arrancar", "Palatino Linotype")];
@@ -370,32 +374,32 @@ fn presets(f: &mut Form, st: &mut Settings, cfg: &mut Config, d: &Data, view: R,
         if let Some(n) = f.choice("Lettering", &["Original", "Terminal", "Classy"], cur) {
             (s.day_font, s.text_font) = (sets[n].0.into(), sets[n].1.into());
         }
-        f.text("Font for the day", &mut s.day_font, "The original");
-        f.text("Font for the rest", &mut s.text_font, "The original");
-        f.toggle("Capital letters", &mut s.capitals);
+        f.text("Font For The Day", &mut s.day_font, "The Original");
+        f.text("Font For The Rest", &mut s.text_font, "The Original");
+        f.toggle("Capital Letters", &mut s.capitals);
         f.toggle("24-hour clock", &mut s.clock_24h);
         f.toggle("Song", &mut s.player);
         if summit {
             f.toggle("Icons", &mut s.links);
         } else {
-            f.toggle("Music bars", &mut s.visualizer);
+            f.toggle("Music Bars", &mut s.visualizer);
         }
-        f.toggle("PC load and temperatures", &mut s.stats);
+        f.toggle("PC Load And Temperatures", &mut s.stats);
         let original = Style { fit: s.fit, ..Default::default() };
         if *s != original {
-            if f.ui.button(cv, "Back to the original", r(f.x, f.y, 170.0, 32.0), false) {
+            if f.ui.button(cv, "Back To The Original", r(f.x, f.y, 170.0, 32.0), false) {
                 *s = original;
                 f.ui.changed = true;
             }
             f.gap(38.0);
         }
     } else if !cfg.layout.is_empty() {
-        f.note("Drag any widget to take over by hand. Ctrl and the mouse wheel resize it.");
+        f.note("Drag Any Widget To Take Over By Hand. Ctrl And The Mouse Wheel Resize It.");
     }
     f.gap(10.0);
 
-    f.title("Your presets");
-    f.note("Saves the layout, glass, fonts and styles together.");
+    f.title("Your Presets");
+    f.note("Saves The Layout, Glass, Fonts And Styles Together.");
     let b = r(f.x, f.y, f.w - 108.0, 32.0);
     f.ui.input(cv, "preset-name", b, &mut st.name, "Name");
     let save = f.ui.button(cv, "Save", r(f.x + f.w - 98.0, f.y, 98.0, 32.0), true);
@@ -441,15 +445,15 @@ fn own_screen(v: &[Widget], d: &Data) -> R {
 fn styles(f: &mut Form, st: &mut Settings, cfg: &mut Config, d: &Data, view: R) {
     let cv = f.cv;
     let b = r(f.x, f.y, f.w, 32.0);
-    if let Some(n) = f.ui.segments(cv, "styles", b, &["Taskbar", "Start menu", "Clock and controls"], st.styles) {
+    if let Some(n) = f.ui.segments(cv, "styles", b, &["Taskbar", "Start Menu", "Clock And Controls"], st.styles) {
         st.styles = n;
         f.ui.values.insert(id("page-body", 5), 0.0);
         f.ui.animating = true;
     }
     f.gap(42.0);
     f.note(match st.styles {
-        0 if !cfg.dock.enabled => "Picking one replaces the Windows taskbar with Radon's, until you close Radon.",
-        _ => "Recreated from the Windhawk styles of the same names. \"Radon\" follows the Glass page.",
+        0 if !cfg.dock.enabled => "Picking One Replaces The Windows Taskbar With Nihonium's, Until You Close Nihonium.",
+        _ => "Recreated From The Windhawk Styles Of The Same Names. \"Nihonium\" Follows The Glass Page.",
     });
     f.gap(6.0);
     let top = f.y;
@@ -485,6 +489,9 @@ fn styles(f: &mut Form, st: &mut Settings, cfg: &mut Config, d: &Data, view: R) 
                 }
                 1 => cfg.dock.start_look = name.to_string(),
                 _ => cfg.dock.panel_look = name.to_string(),
+            }
+            if st.styles > 0 {
+                f.ui.acts.push(Act::Sample(st.styles == 1));
             }
             f.ui.changed = true;
         }
@@ -628,20 +635,20 @@ fn glass(f: &mut Form, cfg: &mut Config) {
     }
     f.y = top + 122.0 * PRESETS.len().div_ceil(4) as f32 - 4.0;
     let at = hovered.or((0..PRESETS.len()).find(|i| cfg.theme.is_preset(*i)));
-    f.note(at.map_or("Your own mix.", |i| PRESETS[i].about));
+    f.note(at.map_or("Your Own Mix.", |i| PRESETS[i].about));
     f.gap(8.0);
     let t = &mut cfg.theme;
-    f.slider("Tint strength", &mut t.opacity, 0.0, 1.0, pct);
-    f.slider("Background blur", &mut t.frost, 0.0, 1.0, pct);
+    f.slider("Tint Strength", &mut t.opacity, 0.0, 1.0, pct);
+    f.slider("Background Blur", &mut t.frost, 0.0, 1.0, pct);
     f.slider("Shine", &mut t.gloss, 0.0, 1.0, pct);
-    f.slider("Edge light", &mut t.rim, 0.0, 1.0, pct);
-    f.slider("Corner radius", &mut t.radius, 0.0, 40.0, |v| format!("{v:.0}"));
+    f.slider("Edge Light", &mut t.rim, 0.0, 1.0, pct);
+    f.slider("Corner Radius", &mut t.radius, 0.0, 40.0, |v| format!("{v:.0}"));
     f.color("Tint", TINTS, &mut t.tint);
     f.color("Accent", ACCENTS, &mut t.accent);
     f.color("Text", &["#FFFFFF", "#E8ECF4", "#FFF4E2", "#0A0B0D"], &mut t.text);
     f.named("Meters", &[("Ticks", "ticks"), ("Bar", "bar"), ("Dots", "dots"), ("Blocks", "blocks"), ("Text", "text")], &mut t.meter);
-    f.slider("Size of everything", &mut t.scale, 0.6, 2.0, pct);
-    f.toggle("Colour the player from album art", &mut t.art_accent);
+    f.slider("Size Of Everything", &mut t.scale, 0.6, 2.0, pct);
+    f.toggle("Colour The Player From Album Art", &mut t.art_accent);
 }
 
 // ---------------------------------------------------------------- fonts
@@ -669,12 +676,12 @@ fn fonts(f: &mut Form, st: &mut Settings, cfg: &mut Config, d: &Data) {
     }
     f.y = top + 156.0;
     if !here("Arrancar") {
-        f.get_font("Arrancar", "Arrancar isn't on this PC yet, so its place is taken by the text font.", "https://www.fontspace.com/arrancar-font-f77176");
+        f.get_font("Arrancar", "Arrancar Isn't On This PC Yet, So Its Place Is Taken By The Text Font.", "https://www.fontspace.com/arrancar-font-f77176");
     }
-    if let Some(n) = f.choice("A click below sets", &["Titles and text", "Titles", "Text"], st.fonts) {
+    if let Some(n) = f.choice("A Click Below Sets", &["Titles And Text", "Titles", "Text"], st.fonts) {
         st.fonts = n;
     }
-    for (group, list) in [("Terminal", TERMINAL), ("Classy", CLASSY)] {
+    for (group, list) in [("Pixel", PIXEL), ("Terminal", TERMINAL), ("Classy", CLASSY)] {
         f.title(group);
         let top = f.y;
         for (n, name) in list.iter().enumerate() {
@@ -688,8 +695,8 @@ fn fonts(f: &mut Form, st: &mut Settings, cfg: &mut Config, d: &Data) {
             let face = cv.g.pick(&[name, &cv.font], name);
             cv.text_in(&face, name, r(c.x + 14.0, c.y + 5.0, c.w - 24.0, 26.0), 16.0, REG, if has { cv.hi() } else { cv.low() }, Al::L);
             let used = match (title, text) {
-                _ if !has => "Not on this PC",
-                (true, true) => "Titles and text",
+                _ if !has => "Not On This PC",
+                (true, true) => "Titles And Text",
                 (true, false) => "Titles",
                 (false, true) => "Text",
                 _ => "",
@@ -707,14 +714,14 @@ fn fonts(f: &mut Form, st: &mut Settings, cfg: &mut Config, d: &Data) {
         }
         f.y = top + 62.0 * list.len().div_ceil(3) as f32 + 12.0;
     }
-    f.title("Any other font");
-    f.text("Titles", &mut cfg.theme.display, "Font name");
-    f.text("Text", &mut cfg.theme.font, "Font name");
-    if f.ui.button(cv, "Open fonts folder", r(f.x, f.y, 150.0, 32.0), false) {
+    f.title("Any Other Font");
+    f.text("Titles", &mut cfg.theme.display, "Font Name");
+    f.text("Text", &mut cfg.theme.font, "Font Name");
+    if f.ui.button(cv, "Open Fonts Folder", r(f.x, f.y, 150.0, 32.0), false) {
         f.ui.acts.push(Act::FontsFolder);
     }
     f.gap(44.0);
-    f.note("Mond and Summit keep their original lettering unless you change it under Presets.");
+    f.note("Mond And Summit Keep Their Original Lettering Unless You Change It Under Presets.");
 }
 
 // ---------------------------------------------------------------- widgets
@@ -728,8 +735,8 @@ fn add_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Data,
     let (mut new, mut end) = (None, 0.0);
     cv.clip(area, || {
         let mut f = Form { cv, ui, x: area.x + 4.0, y: area.y - off, w: area.w - 18.0 };
-        f.title("Ready-made");
-        f.note("Everything inside these can be changed after you add one.");
+        f.title("Ready-Made");
+        f.note("Everything Inside These Can Be Changed After You Add One.");
         let top = f.y + 2.0;
         for (n, p) in PREMADES.iter().enumerate() {
             let c = grid(f.x, top, f.w, 2, 14.0, 126.0, 162.0, n);
@@ -745,7 +752,7 @@ fn add_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Data,
             }
         }
         f.y = top + 162.0 * PREMADES.len().div_ceil(2) as f32 + 6.0;
-        f.title("Everything else");
+        f.title("Everything Else");
         let top = f.y;
         for (n, k) in KINDS.iter().enumerate() {
             let c = grid(f.x, top, f.w, 3, 12.0, 78.0, 90.0, n);
@@ -810,7 +817,7 @@ fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Da
         }
     });
     ui.clip = None;
-    if ui.button(cv, if st.adding { "Back to options" } else { "Add a widget" }, r(b.x - 6.0, b.y + b.h - 36.0, lw - 4.0, 36.0), !st.adding) {
+    if ui.button(cv, if st.adding { "Back To Options" } else { "Add A Widget" }, r(b.x - 6.0, b.y + b.h - 36.0, lw - 4.0, 36.0), !st.adding) {
         st.adding = !st.adding;
     }
 
@@ -822,7 +829,7 @@ fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Da
     }
 
     let Some(at) = cfg.widgets.iter().position(|w| Some(w.id) == st.pick) else {
-        cv.label("No widgets yet. Add one to get started.", r(area.x, area.y, area.w, 30.0), 13.0, REG, cv.mid(), Al::L);
+        cv.label("No Widgets Yet. Add One To Get Started.", r(area.x, area.y, area.w, 30.0), 13.0, REG, cv.mid(), Al::L);
         return;
     };
     let theme_opacity = cfg.theme.opacity;
@@ -853,11 +860,11 @@ fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Da
                 4 => ("ddd", "d MMMM|hh:mm tt"),
                 _ => ("h:mm tt", "dddd, MMMM d"),
             };
-            f.text("Main line", &mut w.format, a);
-            f.text("Second line", &mut w.subtitle, b);
+            f.text("Main Line", &mut w.format, a);
+            f.text("Second Line", &mut w.subtitle, b);
             f.note("h m s tt, d dddd, M MMMM, yyyy. Plain text in 'quotes'.");
             if w.variant > 2 {
-                f.note("A | starts another line.");
+                f.note("A | Starts Another Line.");
             }
             f.gap(6.0);
         }
@@ -867,12 +874,12 @@ fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Da
             if f.slider("Width", &mut wd, 180.0, 640.0, |v| format!("{v:.0}")) {
                 w.width = Some(wd.round());
             }
-            f.named("Text sits", &[("Left", ""), ("Centre", "center"), ("Right", "right")], &mut w.align);
+            f.named("Text Sits", &[("Left", ""), ("Centre", "center"), ("Right", "right")], &mut w.align);
         }
         if w.kind == "weather" {
-            f.text("City", &mut cfg.weather.city, "For example Lisbon");
-            f.toggle("Fahrenheit and mph", &mut cfg.weather.fahrenheit);
-            f.note("The city name is sent to open-meteo.com to get the forecast.");
+            f.text("City", &mut cfg.weather.city, "For Example Lisbon");
+            f.toggle("Fahrenheit And Mph", &mut cfg.weather.fahrenheit);
+            f.note("The City Name Is Sent To Open-Meteo.com To Get The Forecast.");
             f.gap(6.0);
         }
         if w.kind == "system" {
@@ -891,18 +898,18 @@ fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Da
             f.gap(4.0);
         }
         if w.kind == "links" {
-            f.note("Choose the icons under Shortcuts.");
+            f.note("Choose The Icons Under Shortcuts.");
             f.gap(4.0);
         }
         if styled {
-            f.note("Size, colours and fonts are under Presets.");
+            f.note("Size, Colours And Fonts Are Under Presets.");
             f.gap(4.0);
         } else {
             f.slider("Size", &mut w.scale, 0.5, 2.5, pct);
-            f.toggle("Glass background", &mut w.glass);
+            f.toggle("Glass Background", &mut w.glass);
             if w.glass {
                 let mut v = w.opacity.unwrap_or(theme_opacity);
-                if f.slider("Tint strength", &mut v, 0.0, 1.0, pct) {
+                if f.slider("Tint Strength", &mut v, 0.0, 1.0, pct) {
                     w.opacity = Some(v);
                 }
             }
@@ -919,18 +926,18 @@ fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Da
                 w.color = Some(a);
             }
             f.named("Font", &[("Theme", ""), ("Consolas", "Consolas"), ("Pixel", "Departure Mono")], &mut w.font);
-            f.text("Or any font", &mut w.font, "Same as everywhere");
+            f.text("Or Any Font", &mut w.font, "Same As Everywhere");
             if matches!(w.kind.as_str(), "system" | "gpu" | "storage" | "custom") {
                 f.named("Meters", &[("Theme", ""), ("Ticks", "ticks"), ("Bar", "bar"), ("Dots", "dots"), ("Blocks", "blocks"), ("Text", "text")], &mut w.meter);
             }
         }
-        f.toggle("Keep above other windows", &mut w.on_top);
-        f.toggle("Click through", &mut w.click_through);
-        f.toggle("Lock position", &mut w.locked);
+        f.toggle("Keep Above Other Windows", &mut w.on_top);
+        f.toggle("Click Through", &mut w.click_through);
+        f.toggle("Lock Position", &mut w.locked);
         f.gap(6.0);
         copy = f.ui.button(cv, "Duplicate", r(f.x, f.y, 104.0, 32.0), false);
         remove = f.ui.button(cv, "Remove", r(f.x + 114.0, f.y, 104.0, 32.0), false);
-        if (w.opacity.is_some() || w.accent.is_some() || w.color.is_some() || !w.font.is_empty() || !w.meter.is_empty()) && f.ui.button(cv, "Match theme", r(f.x + 228.0, f.y, 120.0, 32.0), false) {
+        if (w.opacity.is_some() || w.accent.is_some() || w.color.is_some() || !w.font.is_empty() || !w.meter.is_empty()) && f.ui.button(cv, "Match Theme", r(f.x + 228.0, f.y, 120.0, 32.0), false) {
             w.opacity = None;
             w.accent = None;
             w.color = None;
@@ -972,56 +979,57 @@ fn taskbar(f: &mut Form, cfg: &mut Config, d: &Data) {
         (false, false) => 0,
         _ => 9,
     };
-    if let Some(n) = f.choice("Taskbar", &["Windows", "Radon"], cur) {
+    if let Some(n) = f.choice("Taskbar", &["Windows", "Nihonium"], cur) {
         cfg.dock.enabled = n == 1;
         cfg.tweaks.hide_taskbar = n == 1;
     }
-    f.note("The Windows taskbar comes back whenever Radon closes.");
+    f.note("The Windows Taskbar Comes Back Whenever Nihonium Closes.");
     f.gap(6.0);
     if d.screens > 1 {
         let names = ["Main", "Second", "Third", "Fourth"];
         let names = &names[..d.screens.min(4)];
         let widgets = cfg.general.widgets_screen.unwrap_or(cfg.general.screen);
-        if let Some(n) = f.choice("Taskbar screen", names, cfg.general.screen as usize) {
+        if let Some(n) = f.choice("Taskbar Screen", names, cfg.general.screen as usize) {
             // The widgets stay where they are.
             cfg.general.widgets_screen = Some(widgets);
             cfg.general.screen = n as u32;
         }
         if !cfg.layout.is_empty() {
-            if let Some(n) = f.choice("Widgets screen", names, widgets as usize) {
+            if let Some(n) = f.choice("Widgets Screen", names, widgets as usize) {
                 cfg.general.widgets_screen = Some(n as u32);
             }
         }
     }
     if cfg.dock.enabled {
         let k = &mut cfg.dock;
-        f.slider("Icon size", &mut k.icon_size, 18.0, 56.0, |v| format!("{v:.0}"));
+        f.slider("Icon Size", &mut k.icon_size, 18.0, 56.0, |v| format!("{v:.0}"));
         if looks::find(&k.look).shape != Shape::Dock {
             f.named("Icons", &[("Centre", "center"), ("Left", "left")], &mut k.align);
         }
-        f.named("Start icon", &[("Classic", "classic"), ("Windows 11", "windows11"), ("Plain", "plain")], &mut k.start_icon);
-        f.text("Clock, first line", &mut k.clock_top, "h:mm tt");
-        f.text("Clock, second line", &mut k.clock_bottom, "Empty for one line");
+        f.named("Start Icon", &[("Classic", "classic"), ("Windows 11", "windows11"), ("Plain", "plain")], &mut k.start_icon);
+        f.text("Clock, First Line", &mut k.clock_top, "h:mm tt");
+        f.text("Clock, Second Line", &mut k.clock_bottom, "Empty For One Line");
         f.gap(4.0);
-        f.toggle("Radon's own Start menu", &mut k.own_start);
-        f.toggle("Show windows when you point at an app", &mut k.previews);
-        f.toggle("Show names when you point at a button", &mut k.labels);
-        f.toggle("Show open apps that aren't pinned", &mut k.show_running);
-        f.toggle("Hide until the pointer reaches the edge", &mut k.auto_hide);
+        f.toggle("Nihonium's Own Start Menu", &mut k.own_start);
+        f.toggle("Close Menus When You Click Elsewhere", &mut k.close_outside);
+        f.toggle("Show Windows When You Point At An App", &mut k.previews);
+        f.toggle("Show Names When You Point At A Button", &mut k.labels);
+        f.toggle("Show Open Apps That Aren't Pinned", &mut k.show_running);
+        f.toggle("Hide Until The Pointer Reaches The Edge", &mut k.auto_hide);
         if !k.auto_hide {
-            f.toggle("Keep windows above it", &mut k.reserve_space);
+            f.toggle("Keep Windows Above It", &mut k.reserve_space);
         }
-        f.note("Drag icons to reorder them. Right-click one to pin, unpin or close it.");
+        f.note("Drag Icons To Reorder Them. Right-Click One To Pin, Unpin Or Close It.");
     }
     f.gap(8.0);
-    f.title("Top bar");
-    f.toggle("Show a bar along the top", &mut cfg.bar.enabled);
+    f.title("Top Bar");
+    f.toggle("Show A Bar Along The Top", &mut cfg.bar.enabled);
     if cfg.bar.enabled {
         let b = &mut cfg.bar;
         f.slider("Height", &mut b.height, 24.0, 48.0, |v| format!("{v:.0}"));
-        f.toggle("Keep windows below it", &mut b.reserve_space);
-        f.toggle("Active window title", &mut b.show_title);
-        f.toggle("Load and temperatures", &mut b.show_stats);
+        f.toggle("Keep Windows Below It", &mut b.reserve_space);
+        f.toggle("Active Window Title", &mut b.show_title);
+        f.toggle("Load And Temperatures", &mut b.show_stats);
         f.toggle("Song", &mut b.show_media);
         f.text("Clock", &mut b.clock_format, "ddd, MMM d   h:mm tt");
     }
@@ -1031,23 +1039,23 @@ fn taskbar(f: &mut Form, cfg: &mut Config, d: &Data) {
 
 fn shortcuts(f: &mut Form, cfg: &mut Config, d: &Data) {
     f.title("Keyboard");
-    f.text("Start menu", &mut cfg.general.launcher_hotkey, "Off. For example Alt+Space");
-    f.text("Controls", &mut cfg.general.controls_hotkey, "Off. For example Ctrl+Alt+C");
-    f.note("Ctrl, Alt, Shift or Win with a key. Leave empty to turn one off.");
+    f.text("Start Menu", &mut cfg.general.launcher_hotkey, "Off. For Example Alt+Space");
+    f.text("Controls", &mut cfg.general.controls_hotkey, "Off. For Example Ctrl+Alt+C");
+    f.note("Ctrl, Alt, Shift Or Win With A Key. Leave Empty To Turn One Off.");
     for n in &d.notices {
         f.cv.label(n, r(f.x, f.y, f.w, 18.0), 12.0, REG, Col(1.0, 0.76, 0.36, 1.0), Al::L);
         f.y += 24.0;
     }
     f.gap(12.0);
     f.title("Icons");
-    f.note("Shown by Summit and the Links widget.");
+    f.note("Shown By Summit And The Links Widget.");
     let mut del = None;
     let cv = f.cv;
     for (n, i) in cfg.links.iter_mut().enumerate() {
         let y = f.y;
         glyph(cv, &i.glyph, r(f.x, y, 32.0, 32.0), 17.0, cv.hi());
         f.ui.changed |= f.ui.input(cv, &format!("rn{n}"), r(f.x + 42.0, y, 130.0, 32.0), &mut i.name, "Name");
-        f.ui.changed |= f.ui.input(cv, &format!("rt{n}"), r(f.x + 180.0, y, f.w - 180.0 - 156.0, 32.0), &mut i.target, "Program, folder or link");
+        f.ui.changed |= f.ui.input(cv, &format!("rt{n}"), r(f.x + 180.0, y, f.w - 180.0 - 156.0, 32.0), &mut i.target, "Program, Folder Or Link");
         f.ui.changed |= f.ui.input(cv, &format!("rg{n}"), r(f.x + f.w - 148.0, y, 108.0, 32.0), &mut i.glyph, "Icon");
         if f.ui.icon_button(cv, &format!("rd{n}"), '\u{E711}', r(f.x + f.w - 32.0, y + 1.0, 30.0, 30.0), 11.0) {
             del = Some(n);
@@ -1058,36 +1066,36 @@ fn shortcuts(f: &mut Form, cfg: &mut Config, d: &Data) {
         cfg.links.remove(n);
         f.ui.changed = true;
     }
-    if cfg.links.len() < 10 && f.ui.button(cv, "Add icon", r(f.x, f.y + 2.0, 100.0, 32.0), false) {
+    if cfg.links.len() < 10 && f.ui.button(cv, "Add Icon", r(f.x, f.y + 2.0, 100.0, 32.0), false) {
         cfg.links.push(Link { name: "New".into(), target: String::new(), glyph: "star".into() });
         f.ui.changed = true;
     }
     f.gap(46.0);
-    f.note("Icon names you can type:");
+    f.note("Icon Names You Can Type:");
     let names: Vec<&str> = widgets::GLYPHS.iter().map(|g| g.0).collect();
     for part in names.chunks(10) {
         f.y -= 3.0;
         f.note(&part.join("  "));
     }
-    f.note("Or a code from Segoe Fluent Icons, such as E774.");
+    f.note("Or A Code From Segoe Fluent Icons, Such As E774.");
 }
 
 /// How the windows of other programs look.
 fn frames(f: &mut Form, cfg: &mut Config) {
-    f.title("Other windows");
+    f.title("Other Windows");
     let t = &mut cfg.tweaks;
     f.named("Corners", &[("Default", "default"), ("Round", "round"), ("Slight", "small"), ("Square", "square")], &mut t.corners);
-    f.toggle("Colour the borders", &mut t.color_borders);
+    f.toggle("Colour The Borders", &mut t.color_borders);
     if t.color_borders {
-        f.color("Active window", &["#FFFFFF", "#8A8F98", "#8FB4FF", "#6FE3D2", "#FF8A5C"], &mut t.border_active);
-        f.color("Other windows", &["#000000", "#24262A", "#4A4E57"], &mut t.border_inactive);
+        f.color("Active Window", &["#FFFFFF", "#8A8F98", "#8FB4FF", "#6FE3D2", "#FF8A5C"], &mut t.border_active);
+        f.color("Other Windows", &["#000000", "#24262A", "#4A4E57"], &mut t.border_inactive);
     }
-    f.toggle("Colour the title bars", &mut t.color_titlebars);
+    f.toggle("Colour The Title Bars", &mut t.color_titlebars);
     if t.color_titlebars {
-        f.color("Title bar", &["#000000", "#0B0C0F", "#16181D", "#060B1E"], &mut t.titlebar);
-        f.note("Apps that draw their own title bar, such as browsers, keep theirs.");
+        f.color("Title Bar", &["#000000", "#0B0C0F", "#16181D", "#060B1E"], &mut t.titlebar);
+        f.note("Apps That Draw Their Own Title Bar, Such As Browsers, Keep Theirs.");
     }
-    f.note("Undone when you turn it off or close Radon.");
+    f.note("Undone When You Turn It Off Or Close Nihonium.");
 }
 
 // ---------------------------------------------------------------- system
@@ -1101,52 +1109,52 @@ fn system(f: &mut Form, cfg: &mut Config, d: &Data) {
         f.y += 28.0;
     };
     let cpu = match d.s.cpu_temp {
-        Some(t) => format!("{:.0} °C from {}", t, d.s.cpu_source),
-        None => "Needs MSI Afterburner or HWiNFO running".into(),
+        Some(t) => format!("{:.0} °C From {}", t, d.s.cpu_source),
+        None => "Needs MSI Afterburner Or HWiNFO Running".into(),
     };
     line(f, "Processor", cpu);
-    let gpu = d.s.gpu_temp.map_or("Not found".into(), |t| format!("{:.0} °C from the {}", t, d.s.gpu_source));
-    line(f, "Graphics card", gpu);
+    let gpu = d.s.gpu_temp.map_or("Not Found".into(), |t| format!("{:.0} °C From The {}", t, d.s.gpu_source));
+    line(f, "Graphics Card", gpu);
     f.gap(6.0);
     f.toggle("Fahrenheit", &mut cfg.general.fahrenheit);
-    f.slider("Amber from", &mut cfg.general.warm_at, 50.0, 100.0, |v| format!("{v:.0} °C"));
-    f.slider("Red from", &mut cfg.general.hot_at, 50.0, 110.0, |v| format!("{v:.0} °C"));
+    f.slider("Amber From", &mut cfg.general.warm_at, 50.0, 100.0, |v| format!("{v:.0} °C"));
+    f.slider("Red From", &mut cfg.general.hot_at, 50.0, 110.0, |v| format!("{v:.0} °C"));
     let mut ms = cfg.general.refresh_ms as f32;
-    if f.slider("Refresh every", &mut ms, 250.0, 5000.0, |v| format!("{:.2} s", v / 1000.0)) {
+    if f.slider("Refresh Every", &mut ms, 250.0, 5000.0, |v| format!("{:.2} s", v / 1000.0)) {
         cfg.general.refresh_ms = ((ms / 250.0).round() * 250.0) as u32;
     }
     f.gap(8.0);
     f.title("Behaviour");
-    if f.toggle("Start with Windows", &mut cfg.general.start_with_windows) {
+    if f.toggle("Start With Windows", &mut cfg.general.start_with_windows) {
         f.ui.acts.push(Act::Autostart(cfg.general.start_with_windows));
     }
-    f.toggle("Pause widgets behind a full-screen game", &mut cfg.general.pause_in_games);
-    f.toggle("Smooth animations", &mut cfg.general.smooth);
-    f.toggle("Snap widgets to edges and each other", &mut cfg.general.snap);
-    f.toggle("Lock all widgets in place", &mut cfg.general.lock_layout);
+    f.toggle("Pause Widgets Behind A Full-Screen Game", &mut cfg.general.pause_in_games);
+    f.toggle("Smooth Animations", &mut cfg.general.smooth);
+    f.toggle("Snap Widgets To Edges And Each Other", &mut cfg.general.snap);
+    f.toggle("Lock All Widgets In Place", &mut cfg.general.lock_layout);
     f.gap(8.0);
     frames(f, cfg);
     f.gap(14.0);
-    f.title(&format!("Radon {}", env!("CARGO_PKG_VERSION")));
+    f.title(&format!("Nihonium {}", env!("CARGO_PKG_VERSION")));
     let (label, go) = match &d.update {
-        Update::New(v) => (format!("Get version {v}"), Act::Open(format!("{REPO}/releases/latest"))),
-        _ => ("Check for updates".into(), Act::CheckUpdate),
+        Update::New(v) => (format!("Get Version {v}"), Act::Open(format!("{REPO}/releases/latest"))),
+        _ => ("Check For Updates".into(), Act::CheckUpdate),
     };
     if f.ui.button(cv, &label, r(f.x, f.y, 164.0, 32.0), matches!(d.update, Update::New(_))) {
         f.ui.acts.push(go);
     }
-    if f.ui.button(cv, "Open config file", r(f.x + 174.0, f.y, 150.0, 32.0), false) {
+    if f.ui.button(cv, "Open Config File", r(f.x + 174.0, f.y, 150.0, 32.0), false) {
         f.ui.acts.push(Act::OpenConfig);
     }
-    if f.ui.button(cv, "Radon on GitHub", r(f.x + 334.0, f.y, 150.0, 32.0), false) {
+    if f.ui.button(cv, "Nihonium On GitHub", r(f.x + 334.0, f.y, 150.0, 32.0), false) {
         f.ui.acts.push(Act::Open(REPO.into()));
     }
     f.gap(42.0);
     f.note(match &d.update {
-        Update::Idle => "Radon only looks for updates when you ask it to.",
-        Update::Checking => "Looking for a newer version...",
-        Update::Latest => "You have the newest version.",
-        Update::New(_) => "Opens the download page. Your settings stay as they are.",
-        Update::Failed => "Couldn't reach GitHub. Check your connection and try again.",
+        Update::Idle => "Nihonium Only Looks For Updates When You Ask It To.",
+        Update::Checking => "Looking For A Newer Version...",
+        Update::Latest => "You Have The Newest Version.",
+        Update::New(_) => "Opens The Download Page. Your Settings Stay As They Are.",
+        Update::Failed => "Couldn't Reach GitHub. Check Your Connection And Try Again.",
     });
 }

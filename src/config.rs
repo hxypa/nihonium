@@ -190,8 +190,10 @@ pub struct Dock {
     pub panel_look: String,
     /// "classic", "windows11" or "plain".
     pub start_icon: String,
-    /// Start opens Radon's own menu rather than the Windows one.
+    /// Start opens Nihonium's own menu rather than the Windows one.
     pub own_start: bool,
+    /// The Start, clock and control menus go away when something else is clicked.
+    pub close_outside: bool,
     /// Icons sit at the "center" or the "left".
     pub align: String,
     /// Pictures of an app's windows on hover.
@@ -350,6 +352,7 @@ impl Default for Dock {
             panel_look: String::new(),
             start_icon: "classic".into(),
             own_start: true,
+            close_outside: false,
             align: "center".into(),
             previews: true,
             clock_top: "h:mm tt".into(),
@@ -437,8 +440,8 @@ impl Default for Config {
             weather: WeatherCfg::default(),
             links: vec![
                 link("This PC", "shell:MyComputerFolder", "display"),
-                link("Power", "radon:power", "power"),
-                link("Sleep", "radon:sleep", "sleep"),
+                link("Power", "nihonium:power", "power"),
+                link("Sleep", "nihonium:sleep", "sleep"),
                 link("Browser", "https://www.google.com", "chrome"),
                 link("Music", "mswindowsmusic:", "headphones"),
                 link("Recycle Bin", "shell:RecycleBinFolder", "trash"),
@@ -451,10 +454,33 @@ impl Default for Config {
 }
 
 pub fn dir() -> PathBuf {
-    if let Ok(p) = std::env::var("RADON_HOME") {
+    if let Ok(p) = std::env::var("NIHONIUM_HOME") {
         return PathBuf::from(p);
     }
-    PathBuf::from(std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into())).join(".radon")
+    PathBuf::from(std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into())).join(".nihonium")
+}
+
+/// Settings from when the app was called Radon come along once; the old folder is left alone.
+fn adopt() {
+    fn copy(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        for f in std::fs::read_dir(from)?.flatten() {
+            let (a, b) = (f.path(), to.join(f.file_name()));
+            if a.is_dir() {
+                copy(&a, &b)?;
+            } else if a.extension().is_some_and(|e| e == "toml") {
+                let t = std::fs::read_to_string(&a)?;
+                std::fs::write(&b, t.replace("\"radon:", "\"nihonium:").replace("\"Radon\"", "\"Nihonium\""))?;
+            } else if from.file_name().is_some_and(|n| n == "fonts") {
+                std::fs::copy(&a, &b)?;
+            }
+        }
+        Ok(())
+    }
+    let old = PathBuf::from(std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into())).join(".radon");
+    if std::env::var_os("NIHONIUM_HOME").is_none() && !dir().exists() && old.exists() {
+        let _ = copy(&old, &dir());
+    }
 }
 
 pub fn path() -> PathBuf {
@@ -479,6 +505,7 @@ fn replace(to: &std::path::Path, text: &str) -> std::io::Result<()> {
 impl Config {
     /// Returns the config and, when the file exists but cannot be parsed, why.
     pub fn load() -> (Config, Option<String>) {
+        adopt();
         let mut text = std::fs::read_to_string(path());
         let backup = dir().join("config.backup.toml");
         // A power cut can leave the file empty or full of zeros.
@@ -635,7 +662,7 @@ impl Config {
 /// Adds a short explanation after each line of the `[style]` part.
 fn annotate(s: &str) -> String {
     let mut inside = false;
-    let mut out = String::from("# Radon reads this file again whenever you save it.\n# [style] is the quick part for Mond and Summit.\n\n");
+    let mut out = String::from("# Nihonium reads this file again whenever you save it.\n# [style] is the quick part for Mond and Summit.\n\n");
     for l in s.lines() {
         if l.starts_with('[') {
             inside = l == "[style]";
@@ -674,15 +701,15 @@ const fn preset(name: &'static str, about: &'static str, tint: &'static str, opa
 
 /// Each one differs in at least two things you can see at a glance.
 pub const PRESETS: &[Preset] = &[
-    preset("Obsidian", "Dark, blurred, soft shine", "#050608", 0.56, 1.0, 0.55, 0.75, "#FFFFFF", 22.0, "ticks"),
-    preset("Clear", "See-through, bright edge", "#000000", 0.18, 0.0, 0.25, 1.0, "#FFFFFF", 26.0, "ticks"),
-    preset("Smoke", "Grey fog, no shine", "#3A3F47", 0.58, 1.0, 0.0, 0.12, "#FFFFFF", 14.0, "bar"),
-    preset("Piano", "Solid black, strong shine", "#000000", 0.94, 1.0, 1.0, 0.45, "#FFFFFF", 18.0, "bar"),
-    preset("Flat", "Solid black, square, plain", "#000000", 0.90, 0.0, 0.0, 0.0, "#FFFFFF", 0.0, "bar"),
-    preset("Midnight", "Deep blue, ice accent", "#0A1C52", 0.66, 1.0, 0.40, 0.55, "#8FB4FF", 22.0, "dots"),
-    preset("Ember", "Dark red, orange accent", "#4A1006", 0.66, 1.0, 0.40, 0.55, "#FF8A5C", 22.0, "bar"),
-    preset("Phosphor", "Black, terminal green", "#020A04", 0.86, 0.0, 0.0, 0.25, "#5CFF8F", 4.0, "text"),
-    preset("Console", "See-through, square, written", "#050608", 0.62, 1.0, 0.0, 0.35, "#FFFFFF", 3.0, "text"),
+    preset("Obsidian", "Dark, Blurred, Soft Shine", "#050608", 0.56, 1.0, 0.55, 0.75, "#FFFFFF", 22.0, "ticks"),
+    preset("Clear", "See-Through, Bright Edge", "#000000", 0.18, 0.0, 0.25, 1.0, "#FFFFFF", 26.0, "ticks"),
+    preset("Smoke", "Grey Fog, No Shine", "#3A3F47", 0.58, 1.0, 0.0, 0.12, "#FFFFFF", 14.0, "bar"),
+    preset("Piano", "Solid Black, Strong Shine", "#000000", 0.94, 1.0, 1.0, 0.45, "#FFFFFF", 18.0, "bar"),
+    preset("Flat", "Solid Black, Square, Plain", "#000000", 0.90, 0.0, 0.0, 0.0, "#FFFFFF", 0.0, "bar"),
+    preset("Midnight", "Deep Blue, Ice Accent", "#0A1C52", 0.66, 1.0, 0.40, 0.55, "#8FB4FF", 22.0, "dots"),
+    preset("Ember", "Dark Red, Orange Accent", "#4A1006", 0.66, 1.0, 0.40, 0.55, "#FF8A5C", 22.0, "bar"),
+    preset("Phosphor", "Black, Terminal Green", "#020A04", 0.86, 0.0, 0.0, 0.25, "#5CFF8F", 4.0, "text"),
+    preset("Console", "See-Through, Square, Written", "#050608", 0.62, 1.0, 0.0, 0.35, "#FFFFFF", 3.0, "text"),
 ];
 
 impl Theme {
@@ -753,7 +780,7 @@ mod power_cut {
 
     #[test]
     fn replacing_leaves_the_new_text() {
-        let p = std::env::temp_dir().join("radon-replace-test.toml");
+        let p = std::env::temp_dir().join("nihonium-replace-test.toml");
         super::replace(&p, "a").unwrap();
         super::replace(&p, "b").unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "b");

@@ -19,15 +19,15 @@ const fn p(name: &'static str, lines: &'static [&'static str]) -> Premade {
 }
 
 pub const PREMADES: &[Premade] = &[
-    p("Stats", &["> stats", "meter cpu", "meter gpu", "meter ram", "meter vram", "rule", "pair net | ↓ {down}  ↑ {up}", "pair up | {uptime}"]),
-    p("Fetch", &["> fetch", "pair cpu | {cpu_name}", "pair gpu | {gpu_name}", "pair ram | {ram_used} / {ram_total}", "pair temp | {cpu_temp}  {gpu_temp}", "pair up | {uptime}"]),
-    p("Gaming", &["> game", "meter gpu", "meter vram", "meter cpu", "rule", "pair power | {gpu_power}", "pair fan | {gpu_fan}"]),
+    p("Stats", &["> Stats", "meter cpu", "meter gpu", "meter ram", "meter vram", "rule", "pair Net | ↓ {down}  ↑ {up}", "pair Up | {uptime}"]),
+    p("Fetch", &["> Fetch", "pair CPU | {cpu_name}", "pair GPU | {gpu_name}", "pair RAM | {ram_used} / {ram_total}", "pair Temp | {cpu_temp}  {gpu_temp}", "pair Up | {uptime}"]),
+    p("Gaming", &["> Game", "meter gpu", "meter vram", "meter cpu", "rule", "pair Power | {gpu_power}", "pair Fan | {gpu_fan}"]),
     p("Time", &["# {time:HH:mm}", "- {time:dddd d MMMM}"]),
-    p("Heat", &["pair cpu | {cpu_temp}", "graph cpu_temp", "pair gpu | {gpu_temp}", "graph gpu_temp"]),
-    p("Traffic", &["pair down | {down}", "graph down", "pair up | {up}", "graph up"]),
-    p("Song", &["> playing", "## {title}", "- {artist}", "bar media"]),
-    p("Drive", &["> disk", "meter disk", "pair read | {disk_read}", "pair write | {disk_write}"]),
-    p("Note", &["> note", "Write anything here"]),
+    p("Heat", &["pair CPU | {cpu_temp}", "graph cpu_temp", "pair GPU | {gpu_temp}", "graph gpu_temp"]),
+    p("Traffic", &["pair Down | {down}", "graph down", "pair Up | {up}", "graph up"]),
+    p("Song", &["> Playing", "## {title}", "- {artist}", "bar media"]),
+    p("Drive", &["> Disk", "meter disk", "pair Read | {disk_read}", "pair Write | {disk_write}"]),
+    p("Note", &["> Note", "Write Anything Here"]),
 ];
 
 impl Premade {
@@ -54,23 +54,23 @@ const GRAPHS: &[&str] = &["cpu", "gpu", "cpu_temp", "gpu_temp", "down", "up"];
 
 /// Name, value, and what follows it.
 const VALUES: &[(&str, &str, &str)] = &[
-    ("CPU load", "cpu", "%"),
-    ("CPU heat", "cpu_temp", ""),
-    ("CPU power", "cpu_power", ""),
-    ("CPU speed", "cpu_clock", ""),
-    ("CPU name", "cpu_name", ""),
-    ("GPU load", "gpu", "%"),
-    ("GPU heat", "gpu_temp", ""),
-    ("GPU power", "gpu_power", ""),
-    ("GPU fan", "gpu_fan", ""),
-    ("GPU name", "gpu_name", ""),
+    ("CPU Load", "cpu", "%"),
+    ("CPU Heat", "cpu_temp", ""),
+    ("CPU Power", "cpu_power", ""),
+    ("CPU Speed", "cpu_clock", ""),
+    ("CPU Name", "cpu_name", ""),
+    ("GPU Load", "gpu", "%"),
+    ("GPU Heat", "gpu_temp", ""),
+    ("GPU Power", "gpu_power", ""),
+    ("GPU Fan", "gpu_fan", ""),
+    ("GPU Name", "gpu_name", ""),
     ("Memory", "ram", "%"),
-    ("Memory used", "ram_used", ""),
-    ("Video memory", "vram", "%"),
+    ("Memory Used", "ram_used", ""),
+    ("Video Memory", "vram", "%"),
     ("Download", "down", ""),
     ("Upload", "up", ""),
-    ("Disk read", "disk_read", ""),
-    ("Disk write", "disk_write", ""),
+    ("Disk Read", "disk_read", ""),
+    ("Disk Write", "disk_write", ""),
     ("Uptime", "uptime", ""),
     ("Song", "title", ""),
     ("Artist", "artist", ""),
@@ -110,11 +110,20 @@ pub fn size(w: &Widget) -> (f32, f32) {
     (w.width.unwrap_or(WIDTH), 2.0 * P + w.lines.iter().map(|l| height(l)).sum::<f32>().max(20.0))
 }
 
+/// "cpu_temp" as a label: "CPU Temp".
+fn title(source: &str) -> String {
+    let word = |w: &str| match w {
+        "cpu" | "gpu" | "ram" | "vram" => w.to_uppercase(),
+        _ => w[..1].to_uppercase() + &w[1..],
+    };
+    source.split('_').filter(|w| w.is_ascii() && !w.is_empty()).map(word).collect::<Vec<_>>().join(" ")
+}
+
 /// The parts of `meter source | label | value`.
 fn meter(rest: &str, v: &fmt::Vars) -> (f32, String, String) {
     let mut it = rest.split('|').map(str::trim);
     let source = it.next().unwrap_or("");
-    let label = it.next().filter(|s| !s.is_empty()).map_or(source.replace('_', " "), |s| v.expand(s));
+    let label = it.next().filter(|s| !s.is_empty()).map_or_else(|| title(source), |s| v.expand(s));
     let n = v.number(source);
     let value = match it.next() {
         Some(t) => v.expand(t),
@@ -136,7 +145,7 @@ pub fn draw(cv: &Cv, ui: &mut Ui, w: &Widget, cfg: &Config, d: &Data) {
         _ => Al::L,
     };
     if w.lines.is_empty() {
-        cv.label("Empty widget", r(P, P, wd, 20.0), TEXT, REG, cv.mid(), al);
+        cv.label("Empty Widget", r(P, P, wd, 20.0), TEXT, REG, cv.mid(), al);
     }
     let wide = |s: &str| cv.width(s, TEXT, REG);
     // Meters share their columns, so the bars line up and don't move as figures change.
@@ -261,7 +270,7 @@ pub fn editor(cv: &Cv, ui: &mut Ui, w: &mut Widget, at: &mut usize, x: f32, y: f
         let field = format!("line{n}");
         let mut rest = rest.to_string();
         let tag = tag.to_string();
-        if tag != "rule" && ui.input(cv, &field, r(x + 80.0, y, wd - 80.0 - 68.0, 32.0), &mut rest, "An empty line adds space") {
+        if tag != "rule" && ui.input(cv, &field, r(x + 80.0, y, wd - 80.0 - 68.0, 32.0), &mut rest, "An Empty Line Adds Space") {
             *l = join(&tag, &rest);
             ui.changed = true;
         }
@@ -292,14 +301,14 @@ pub fn editor(cv: &Cv, ui: &mut Ui, w: &mut Widget, at: &mut usize, x: f32, y: f
         ui.focus = 0;
         ui.changed = true;
     }
-    if w.lines.len() < 24 && ui.button(cv, "Add line", r(x, y, 100.0, 30.0), false) {
+    if w.lines.len() < 24 && ui.button(cv, "Add Line", r(x, y, 100.0, 30.0), false) {
         w.lines.push(String::new());
         *at = w.lines.len() - 1;
         ui.changed = true;
     }
-    cv.label("Left button: what the line is.", r(x + 112.0, y, wd - 112.0, 30.0), 12.0, REG, cv.mid(), Al::L);
+    cv.label("Left Button: What The Line Is.", r(x + 112.0, y, wd - 112.0, 30.0), 12.0, REG, cv.mid(), Al::L);
     y += 42.0;
-    cv.label("Click a value to put it in the line you last edited", r(x, y, wd, 18.0), 12.0, REG, cv.mid(), Al::L);
+    cv.label("Click A Value To Put It In The Line You Last Edited", r(x, y, wd, 18.0), 12.0, REG, cv.mid(), Al::L);
     y += 24.0;
     let cw = (wd - 12.0) / 3.0;
     for (n, v) in VALUES.iter().enumerate() {

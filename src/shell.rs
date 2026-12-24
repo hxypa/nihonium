@@ -199,7 +199,7 @@ pub fn power(p: crate::ui::Power) {
 pub fn fullscreen_monitor() -> Option<isize> {
     unsafe {
         let h = GetForegroundWindow();
-        if h.is_invalid() || matches!(class_of(h).as_str(), "Progman" | "WorkerW" | "XamlExplorerHostIslandWindow" | "RadonWindow") {
+        if h.is_invalid() || matches!(class_of(h).as_str(), "Progman" | "WorkerW" | "XamlExplorerHostIslandWindow" | "NihoniumWindow") {
             return None;
         }
         let mut rc = RECT::default();
@@ -842,18 +842,11 @@ pub fn peek_taskbar(monitor: isize) {
     show_taskbars(true, monitor);
 }
 
-/// The Windows pop-up of tray icons.
-fn tray_popup() -> Option<HWND> {
-    unsafe { FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), None).ok() }
-}
-
-/// Whether the tray icons, or the menu of one of them, are showing.
-pub fn tray_open() -> bool {
-    tray_popup().is_some_and(|h| unsafe { IsWindowVisible(h).as_bool() })
-}
-
 /// Makes the Windows taskbar see-through and untouchable, for while it has to be there.
-fn cloak(on: bool) {
+pub fn cloak(on: bool) {
+    if !on {
+        crate::tray::veil(false);
+    }
     for h in taskbars() {
         unsafe {
             let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
@@ -869,49 +862,6 @@ fn cloak(on: bool) {
     }
 }
 
-/// Opens the tray icons with their bottom edge at `bottom`, centred on `x`, by pressing the
-/// arrow on the hidden Windows taskbar. Pressing it again closes them.
-pub fn open_tray(x: i32, bottom: i32) {
-    use windows::Win32::UI::Accessibility::*;
-    // Its buttons only exist while it shows, in its normal place: so it does, see-through.
-    cloak(true);
-    peek_taskbar(0);
-    std::thread::spawn(move || unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let press = || -> Result<()> {
-            let bar = FindWindowW(w!("Shell_TrayWnd"), None)?;
-            let mut pid = 0;
-            GetWindowThreadProcessId(bar, Some(&mut pid));
-            let _ = AllowSetForegroundWindow(pid);
-            let a: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL)?;
-            // The arrow comes first among the tray's plain buttons; its name depends on the language.
-            let is = a.CreatePropertyCondition(UIA_ClassNamePropertyId, &windows::Win32::System::Variant::VARIANT::from("SystemTray.NormalButton"))?;
-            let root = a.ElementFromHandle(bar)?;
-            let mut found = root.FindFirst(TreeScope_Descendants, &is);
-            for _ in 0..40 {
-                if found.is_ok() {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(25));
-                found = root.FindFirst(TreeScope_Descendants, &is);
-            }
-            let b = found?;
-            b.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?.Invoke()
-        };
-        if press().is_err() {
-            return;
-        }
-        for _ in 0..40 {
-            if let Some(h) = tray_popup().filter(|h| IsWindowVisible(*h).as_bool()) {
-                let mut rc = RECT::default();
-                let _ = GetWindowRect(h, &mut rc);
-                let _ = SetWindowPos(h, Some(HWND_TOPMOST), x - (rc.right - rc.left) / 2, bottom - (rc.bottom - rc.top), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(15));
-        }
-    });
-}
 
 /// `monitor` 0 means every screen.
 fn show_taskbars(on: bool, monitor: isize) {
@@ -937,7 +887,7 @@ pub fn restore_taskbar() {
     }
 }
 
-/// Body of `radon --guard <pid>`: waits for the main process to end, then restores the taskbar.
+/// Body of `nihonium --guard <pid>`: waits for the main process to end, then restores the taskbar.
 pub fn guard(pid: u32) {
     unsafe {
         if let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
@@ -1033,7 +983,7 @@ mod tests {
     use super::*;
 
     /// Hides the real taskbar for a second or two, then lets the watchdog bring it back.
-    /// Run with RADON_HOME set to a scratch folder and RADON_EXE to a built radon.exe.
+    /// Run with NIHONIUM_HOME set to a scratch folder and NIHONIUM_EXE to a built nihonium.exe.
     #[test]
     #[ignore = "touches the real taskbar"]
     fn taskbar_comes_back_after_a_crash() {
@@ -1041,7 +991,7 @@ mod tests {
         let (before, state) = (shown(), appbar_state(None));
         assert!(before > 0);
         let mut victim = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
-        let mut guard = std::process::Command::new(std::env::var("RADON_EXE").unwrap()).args(["--guard", &victim.id().to_string()]).spawn().unwrap();
+        let mut guard = std::process::Command::new(std::env::var("NIHONIUM_EXE").unwrap()).args(["--guard", &victim.id().to_string()]).spawn().unwrap();
         hide_taskbar(0, true);
         let hidden = shown();
         peek_taskbar(0);
