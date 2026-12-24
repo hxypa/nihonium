@@ -45,7 +45,7 @@ Windows may show "Windows protected your PC", because the installer isn't signed
 
 ## Fonts
 
-Text is set in Consolas. The Fonts page has a Terminal set and a Classy set, and any font on your PC works.
+Text is set in Consolas. The Fonts page has a Terminal, a Pixel (Departure Mono) and a Classy set, and any font on your PC works. A single widget can have its own font, colours and meters.
 
 Drop `.ttf` or `.otf` files into `%USERPROFILE%\.radon\fonts` and they load by themselves. Two fonts Radon supports can't be shipped with it:
 
@@ -96,7 +96,7 @@ If linking fails because the path is too long, point `CARGO_TARGET_DIR` at a sho
 - Mond, after [mondtholomew](https://github.com/reisir/mondtholomew)
 - Summit, after [the Rainmeter skin by aohiocawhda](https://www.deviantart.com/aohiocawhda/art/Summit-1240834445)
 - Windhawk theme authors and [ramensoftware](https://github.com/ramensoftware/windhawk-mods)
-- Fonts inside the app: Quicksand, Geist Mono and JetBrains Mono (SIL Open Font License), Font Awesome Free (SIL OFL, icons CC BY 4.0) and Electroharmonix by Ray Larabie (public domain). Licences are in [assets/fonts](assets/fonts).
+- Fonts inside the app: Departure Mono, Quicksand, Geist Mono and JetBrains Mono (SIL Open Font License), Font Awesome Free (SIL OFL, icons CC BY 4.0) and Electroharmonix by Ray Larabie (public domain). Licences are in [assets/fonts](assets/fonts).
 
 Radon is not made or endorsed by Rainmeter, Windhawk or Microsoft.
 

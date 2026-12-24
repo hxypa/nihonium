@@ -249,6 +249,8 @@ pub struct DockItem {
     pub name: String,
     pub pinned: bool,
     pub windows: Vec<isize>,
+    /// One of its windows is asking for attention.
+    pub calling: bool,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -272,7 +274,7 @@ impl DockModel {
         let mut out: Vec<DockItem> = vec![];
         for p in pins {
             let pin = self.pins.entry(p.clone()).or_insert_with(|| resolve_pin(p));
-            out.push(DockItem { key: p.clone(), name: pin.name.clone(), pinned: true, windows: vec![] });
+            out.push(DockItem { key: p.clone(), name: pin.name.clone(), pinned: true, windows: vec![], calling: false });
         }
         for w in app_windows(&mut self.windows) {
             let exe = w.exe.to_lowercase();
@@ -293,7 +295,7 @@ impl DockModel {
                 d.windows.push(w.hwnd);
             } else {
                 let name = self.names.entry(key.clone()).or_insert_with(|| display_name(&key)).clone();
-                out.push(DockItem { key, name, pinned: false, windows: vec![w.hwnd] });
+                out.push(DockItem { key, name, pinned: false, windows: vec![w.hwnd], calling: false });
             }
         }
         out.sort_by_key(|d| order.iter().position(|o| *o == d.key).unwrap_or(usize::MAX));
@@ -699,6 +701,39 @@ fn appbar_state(set: Option<isize>) -> isize {
     }
 }
 
+/// Whether `h` is the Windows Start menu, just opened with the Windows key. Win+S and Win+Q
+/// open the search in the same window; those are left alone.
+pub fn is_start(h: HWND) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    if class_of(h) != "Windows.UI.Core.CoreWindow" {
+        return false;
+    }
+    let exe = exe_of(h).to_lowercase();
+    let searching = || unsafe { GetAsyncKeyState(VK_S.0 as i32) != 0 || GetAsyncKeyState(VK_Q.0 as i32) != 0 };
+    exe.ends_with("startmenuexperiencehost.exe") || exe.ends_with("searchhost.exe") && !searching()
+}
+
+/// Closes the Windows Start menu, which has the focus.
+pub fn dismiss_start() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let key = |f| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_ESCAPE, dwFlags: f, ..Default::default() } } };
+    unsafe { SendInput(&[key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32) };
+}
+
+/// Gives `h` the focus even though the user last touched another program.
+pub fn take_focus(h: HWND) {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    unsafe {
+        let (me, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(GetForegroundWindow(), None));
+        let joined = other != 0 && other != me && AttachThreadInput(me, other, true).as_bool();
+        let _ = SetForegroundWindow(h);
+        let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(h));
+        if joined {
+            let _ = AttachThreadInput(me, other, false);
+        }
+    }
+}
+
 /// Opens the Start menu the way the Windows key does, which works with the taskbar hidden.
 pub fn start_menu() {
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -794,6 +829,7 @@ pub fn hide_taskbar(monitor: isize, keep_space: bool) {
         appbar_state(Some(want));
     }
     show_taskbars(false, monitor);
+    cloak(false);
 }
 
 /// Shows the taskbar for a moment, at its normal position.
@@ -804,6 +840,77 @@ pub fn peek_taskbar(monitor: isize) {
         }
     }
     show_taskbars(true, monitor);
+}
+
+/// The Windows pop-up of tray icons.
+fn tray_popup() -> Option<HWND> {
+    unsafe { FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), None).ok() }
+}
+
+/// Whether the tray icons, or the menu of one of them, are showing.
+pub fn tray_open() -> bool {
+    tray_popup().is_some_and(|h| unsafe { IsWindowVisible(h).as_bool() })
+}
+
+/// Makes the Windows taskbar see-through and untouchable, for while it has to be there.
+fn cloak(on: bool) {
+    for h in taskbars() {
+        unsafe {
+            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            let bit = WS_EX_LAYERED.0 as isize;
+            if on {
+                SetWindowLongPtrW(h, GWL_EXSTYLE, ex | bit);
+                let _ = SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA);
+            } else if ex & bit != 0 {
+                let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
+                SetWindowLongPtrW(h, GWL_EXSTYLE, ex & !bit);
+            }
+        }
+    }
+}
+
+/// Opens the tray icons with their bottom edge at `bottom`, centred on `x`, by pressing the
+/// arrow on the hidden Windows taskbar. Pressing it again closes them.
+pub fn open_tray(x: i32, bottom: i32) {
+    use windows::Win32::UI::Accessibility::*;
+    // Its buttons only exist while it shows, in its normal place: so it does, see-through.
+    cloak(true);
+    peek_taskbar(0);
+    std::thread::spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let press = || -> Result<()> {
+            let bar = FindWindowW(w!("Shell_TrayWnd"), None)?;
+            let mut pid = 0;
+            GetWindowThreadProcessId(bar, Some(&mut pid));
+            let _ = AllowSetForegroundWindow(pid);
+            let a: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL)?;
+            // The arrow comes first among the tray's plain buttons; its name depends on the language.
+            let is = a.CreatePropertyCondition(UIA_ClassNamePropertyId, &windows::Win32::System::Variant::VARIANT::from("SystemTray.NormalButton"))?;
+            let root = a.ElementFromHandle(bar)?;
+            let mut found = root.FindFirst(TreeScope_Descendants, &is);
+            for _ in 0..40 {
+                if found.is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                found = root.FindFirst(TreeScope_Descendants, &is);
+            }
+            let b = found?;
+            b.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?.Invoke()
+        };
+        if press().is_err() {
+            return;
+        }
+        for _ in 0..40 {
+            if let Some(h) = tray_popup().filter(|h| IsWindowVisible(*h).as_bool()) {
+                let mut rc = RECT::default();
+                let _ = GetWindowRect(h, &mut rc);
+                let _ = SetWindowPos(h, Some(HWND_TOPMOST), x - (rc.right - rc.left) / 2, bottom - (rc.bottom - rc.top), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+    });
 }
 
 /// `monitor` 0 means every screen.
@@ -823,6 +930,7 @@ fn show_taskbars(on: bool, monitor: isize) {
 /// Undoes `hide_taskbar`. Safe to call when nothing was hidden.
 pub fn restore_taskbar() {
     if let Ok(s) = std::fs::read_to_string(marker()) {
+        cloak(false);
         show_taskbars(true, 0);
         appbar_state(Some(s.trim().parse().unwrap_or(0)));
         let _ = std::fs::remove_file(marker());

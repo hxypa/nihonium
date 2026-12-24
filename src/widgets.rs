@@ -1,6 +1,7 @@
 //! The desktop widgets. `KINDS` lists them, `size` gives their layout size, `draw` paints one.
 
 use crate::config::{Config, General, Widget};
+use crate::custom;
 use crate::fmt;
 use crate::gfx::*;
 use crate::services::{weather_text, Cmd, BANDS};
@@ -33,6 +34,14 @@ pub const KINDS: &[Kind] = &[
     k("custom", "Custom", '\u{E70F}', &[]),
 ];
 
+/// What the settings call a widget: a custom one goes by its prompt.
+pub fn title(w: &Widget) -> String {
+    let own = w.lines.iter().find_map(|l| l.strip_prefix("> ")).map(str::trim).filter(|s| w.kind == "custom" && !s.is_empty() && !s.contains('{'));
+    let name = own.unwrap_or(kind(&w.kind).map_or(w.kind.as_str(), |k| k.name));
+    let mut c = name.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
 pub fn kind(key: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.key == key)
 }
@@ -46,21 +55,15 @@ pub fn uses_spectrum(w: &Widget) -> bool {
 pub const W: f32 = 320.0;
 const P: f32 = 18.0;
 
-pub fn default_lines() -> Vec<String> {
-    ["- {cpu_name}", "# {cpu}%  {cpu_temp}", "bar cpu", "- {gpu_name}", "# {gpu}%  {gpu_temp}", "bar gpu", "Up {uptime}"].map(String::from).to_vec()
-}
-
-fn line_height(l: &str) -> f32 {
-    match l.split_once(' ').map_or(l, |x| x.0) {
-        "#" => 38.0,
-        "##" => 28.0,
-        "bar" => 22.0,
-        "graph" => 54.0,
-        "-" => 20.0,
-        "" => 10.0,
-        _ => 22.0,
-    }
-}
+/// What the System widget can show, and which of its styles have it.
+pub const PARTS: &[(&str, &str, &[u32])] = &[
+    ("cpu", "Processor", &[0, 1, 2, 3, 4]),
+    ("gpu", "Graphics card", &[0, 1, 2, 3, 4]),
+    ("ram", "Memory", &[0, 1, 2, 3, 4]),
+    ("net", "Network", &[2, 3]),
+    ("up", "Uptime", &[3]),
+    ("temp", "Temperatures", &[0, 2, 3, 4]),
+];
 
 pub fn size(w: &Widget, d: &Data) -> (f32, f32) {
     match (w.kind.as_str(), w.variant) {
@@ -71,7 +74,7 @@ pub fn size(w: &Widget, d: &Data) -> (f32, f32) {
         ("clock", _) => (W, 112.0),
         ("system", 1) => (W, 96.0),
         ("system", 2) => (480.0, 58.0),
-        ("system", 3) => (W, 2.0 * P + 5.0 * 25.0 - 4.0),
+        ("system", 3) => (W, 2.0 * P + 25.0 * PARTS[..5].iter().filter(|p| w.shows(p.0)).count().max(1) as f32 - 4.0),
         ("system", 4) => (480.0, 36.0),
         ("system", _) => (W, 132.0),
         ("cpu", _) => (W, 178.0),
@@ -90,7 +93,7 @@ pub fn size(w: &Widget, d: &Data) -> (f32, f32) {
         ("weather", _) => (W, if d.weather.is_some() { 168.0 } else { 84.0 }),
         ("processes", _) => (W, 186.0),
         ("calendar", _) => (W, 274.0),
-        ("custom", _) => (W, 2.0 * P + w.lines.iter().map(|l| line_height(l)).sum::<f32>().max(20.0)),
+        ("custom", _) => custom::size(w),
         _ => (W, 80.0),
     }
 }
@@ -121,6 +124,15 @@ pub fn draw(cv: &mut Cv, ui: &mut Ui, w: &Widget, cfg: &Config, d: &Data) {
     if let Some(c) = w.accent.as_deref().and_then(Col::hex) {
         cv.accent = c;
     }
+    if let Some(c) = w.color.as_deref().and_then(Col::hex) {
+        cv.text = c;
+    }
+    if !w.font.is_empty() {
+        cv.font = cv.g.pick(&[&w.font, &cv.font], "Ag12");
+    }
+    if !w.meter.is_empty() {
+        cv.set_meter(&w.meter);
+    }
     let (ww, hh) = size(w, d);
     let b = r(0.0, 0.0, ww, hh);
     if w.glass {
@@ -130,9 +142,9 @@ pub fn draw(cv: &mut Cv, ui: &mut Ui, w: &Widget, cfg: &Config, d: &Data) {
     match w.kind.as_str() {
         "clock" if w.variant > 2 => lettered(cv, w, cfg, d, b),
         "clock" => clock(cv, w, cfg, d, b),
-        "system" if w.variant == 2 => strip(cv, cfg, d, b),
-        "system" if w.variant == 3 => terminal(cv, ui, cfg, d),
-        "system" if w.variant == 4 => stat_line(cv, cfg, d, b),
+        "system" if w.variant == 2 => strip(cv, w, cfg, d, b),
+        "system" if w.variant == 3 => terminal(cv, ui, w, cfg, d),
+        "system" if w.variant == 4 => stat_line(cv, w, cfg, d, b),
         "links" => links(cv, ui, cfg),
         "system" => gauges(cv, ui, w, cfg, d),
         "player" => player(cv, ui, w, cfg, d, b),
@@ -144,13 +156,14 @@ pub fn draw(cv: &mut Cv, ui: &mut Ui, w: &Widget, cfg: &Config, d: &Data) {
         "weather" => weather(cv, ui, d, b),
         "processes" => processes(cv, ui, w, d),
         "calendar" => calendar(cv, d),
-        "custom" => custom(cv, ui, w, cfg, d),
+        "custom" => custom::draw(cv, ui, w, cfg, d),
         other => cv.label(&format!("Unknown widget \"{other}\""), b, 13.0, REG, cv.mid(), Al::C),
     }
 }
 
 fn header(cv: &Cv, name: &str, right: &str) {
-    cv.label(name, r(P, 13.0, W - 2.0 * P, 18.0), 12.0, MED, cv.mid(), Al::L);
+    let name = if cv.terminal() { format!("> {}", name.to_lowercase()) } else { name.to_string() };
+    cv.label(&name, r(P, 13.0, W - 2.0 * P, 18.0), 12.0, MED, cv.mid(), Al::L);
     cv.label(right, r(P, 13.0, W - 2.0 * P, 18.0), 12.0, MED, cv.mid(), Al::R);
 }
 
@@ -169,7 +182,7 @@ fn lettered(cv: &Cv, w: &Widget, cfg: &Config, d: &Data, b: R) {
     let day = case(fmt::time(&d.now, &or(&w.format, day)));
     let sub = or(&w.subtitle, &format!("{}|{hours}", if mond { "dd MMMM, yyyy" } else { "d MMMM" }));
     let lines: Vec<String> = sub.split('|').map(|p| case(fmt::time(&d.now, p.trim()))).collect();
-    let face = cv.g.pick(&[&s.day_font, if mond { "Anurati" } else { "Electroharmonix" }, "Quicksand"], &day);
+    let face = cv.g.pick(&[&w.font, &s.day_font, if mond { "Anurati" } else { "Electroharmonix" }, "Quicksand"], &day);
     let (ink, digits) = (cv.text.a(1.0), cv.accent.a(1.0));
     let big = |y: f32, size: f32, gap: f32| {
         let gap = gap * s.spacing;
@@ -201,7 +214,7 @@ fn clock(cv: &Cv, w: &Widget, cfg: &Config, d: &Data, b: R) {
     match w.variant {
         1 => {
             let name = fmt::time(&d.now, &or(&w.format, "dddd")).to_uppercase();
-            let face = cv.g.pick(&[&cfg.theme.display, &cv.font], &name);
+            let face = cv.g.pick(&[&w.font, &cfg.theme.display, &cv.font], &name);
             let k = ((b.w - 40.0) / cv.spaced_width(&face, &name, 50.0, SEMI, 12.0)).min(1.0);
             cv.on_line(&face, &name, b.cx(), 64.0, 50.0 * k, SEMI, cv.hi(), cv.hi(), 12.0 * k);
             let sub = fmt::time(&d.now, &or(&w.subtitle, "d MMMM yyyy  '·'  h:mm tt"));
@@ -229,7 +242,7 @@ fn clock(cv: &Cv, w: &Widget, cfg: &Config, d: &Data, b: R) {
         }
         _ => {
             let s = fmt::time(&d.now, &or(&w.format, "h:mm tt"));
-            let face = cv.g.pick(&[&cfg.theme.display, &cv.font], &s);
+            let face = cv.g.pick(&[&w.font, &cfg.theme.display, &cv.font], &s);
             let size = 50.0 * ((b.w - 2.0 * P) / cv.g.text_width(&face, &s, 50.0, SEMI).max(1.0)).min(1.0);
             cv.text_in(&face, &s, r(P - 1.0, 12.0, b.w - P, 58.0), size, SEMI, cv.hi(), Al::L);
             let sub = fmt::time(&d.now, &or(&w.subtitle, "dddd, MMMM d"));
@@ -240,17 +253,19 @@ fn clock(cv: &Cv, w: &Widget, cfg: &Config, d: &Data, b: R) {
 
 fn gauges(cv: &Cv, ui: &mut Ui, w: &Widget, cfg: &Config, d: &Data) {
     let f = cfg.general.fahrenheit;
-    let items = [
-        ("CPU", d.s.cpu, d.s.cpu_temp.map(|t| fmt::temp(Some(t), f)), d.s.cpu_temp),
-        ("GPU", d.s.gpu.unwrap_or(0.0), d.s.gpu_temp.map(|t| fmt::temp(Some(t), f)), d.s.gpu_temp),
-        ("RAM", d.s.ram_pct(), None, None),
+    let temp = |t: Option<f32>| t.filter(|_| w.shows("temp"));
+    let all = [
+        ("cpu", "CPU", d.s.cpu, temp(d.s.cpu_temp)),
+        ("gpu", "GPU", d.s.gpu.unwrap_or(0.0), temp(d.s.gpu_temp)),
+        ("ram", "RAM", d.s.ram_pct(), None),
     ];
+    let items: Vec<_> = all.iter().filter(|x| w.shows(x.0)).map(|(_, n, v, t)| (*n, *v, t.map(|t| fmt::temp(Some(t), f)), *t)).collect();
     for (i, (name, v, sub, t)) in items.iter().enumerate() {
-        let col = (W - 2.0 * P) / 3.0;
+        let col = (W - 2.0 * P) / items.len() as f32;
         let c = r(P + col * i as f32, 0.0, col, 0.0);
         let shown = ui.ease(id("gauge", i), *v, 9.0);
         if w.variant == 1 {
-            let top = if i == 2 { fmt::bytes(d.s.ram_used) } else { load(*v) };
+            let top = if *name == "RAM" { fmt::bytes(d.s.ram_used) } else { load(*v) };
             cv.label(&top, r(c.x, 15.0, col - 14.0, 22.0), 15.0, SEMI, cv.hi(), Al::L);
             cv.level(r(c.x, 43.0, col - 14.0, 13.0), shown / 100.0, cv.accent.a(0.92));
             cv.label(name, r(c.x, 63.0, col - 14.0, 18.0), 12.0, REG, cv.mid(), Al::L);
@@ -327,14 +342,15 @@ fn gpu(cv: &Cv, ui: &mut Ui, cfg: &Config, d: &Data) {
 }
 
 /// One line of figures. Temperatures sit beside the load they belong to.
-fn strip(cv: &Cv, cfg: &Config, d: &Data, b: R) {
+fn strip(cv: &Cv, w: &Widget, cfg: &Config, d: &Data, b: R) {
     let f = cfg.general.fahrenheit;
     let items = [
-        ("CPU", load(d.s.cpu), d.s.cpu_temp),
-        ("GPU", d.s.gpu.map_or("–".into(), load), d.s.gpu_temp),
-        ("RAM", load(d.s.ram_pct()), None),
-        ("NET", format!("{}/s", fmt::rate_short(d.s.down)), None),
+        ("cpu", "CPU", load(d.s.cpu), d.s.cpu_temp),
+        ("gpu", "GPU", d.s.gpu.map_or("–".into(), load), d.s.gpu_temp),
+        ("ram", "RAM", load(d.s.ram_pct()), None),
+        ("net", "NET", format!("{}/s", fmt::rate_short(d.s.down)), None),
     ];
+    let items: Vec<_> = items.iter().filter(|x| w.shows(x.0)).map(|(_, n, v, t)| (*n, v, t.filter(|_| w.shows("temp")))).collect();
     let col = (b.w - 24.0) / items.len() as f32;
     for (i, (name, v, t)) in items.iter().enumerate() {
         let x = 12.0 + col * i as f32;
@@ -351,7 +367,7 @@ fn strip(cv: &Cv, cfg: &Config, d: &Data, b: R) {
 }
 
 /// A small status readout: one row per part, meters in the middle.
-fn terminal(cv: &Cv, ui: &mut Ui, cfg: &Config, d: &Data) {
+fn terminal(cv: &Cv, ui: &mut Ui, w: &Widget, cfg: &Config, d: &Data) {
     let row = |n: usize| P - 2.0 + 25.0 * n as f32;
     let name = |s: &str, y: f32| cv.label(s, r(P, y, 40.0, 21.0), 14.0, MED, cv.low().a(0.6), Al::L);
     let right = W - P;
@@ -360,33 +376,44 @@ fn terminal(cv: &Cv, ui: &mut Ui, cfg: &Config, d: &Data) {
         ("gpu", d.s.gpu.unwrap_or(0.0), d.s.gpu.map_or("–".into(), load), d.s.gpu_temp),
         ("ram", d.s.ram_pct(), load(d.s.ram_pct()), None),
     ];
-    for (n, (s, v, val, t)) in rows.iter().enumerate() {
-        let y = row(n);
+    let mut at = 0;
+    let mut next = || {
+        at += 1;
+        row(at - 1)
+    };
+    for (n, (s, v, val, t)) in rows.iter().enumerate().filter(|x| w.shows(x.1 .0)) {
+        let y = next();
         name(s, y);
         let k = ui.ease(id("term", n), *v, 9.0);
         cv.level(r(P + 42.0, y + 5.0, 140.0, 11.0), k / 100.0, cv.accent.a(0.92));
         cv.label(val, r(right - 100.0, y, 58.0, 21.0), 14.0, SEMI, cv.hi(), Al::R);
-        if t.is_some() {
+        if t.is_some() && w.shows("temp") {
             let c = heat(cv, *t, &cfg.general);
             cv.label(&fmt::temp(*t, cfg.general.fahrenheit), r(right - 42.0, y, 42.0, 21.0), 14.0, MED, if c == cv.hi() { cv.mid() } else { c }, Al::R);
         }
     }
-    name("net", row(3));
-    cv.label(&format!("↓ {}", fmt::rate(d.s.down)), r(P + 42.0, row(3), 130.0, 21.0), 14.0, SEMI, cv.hi(), Al::L);
-    cv.label(&format!("↑ {}", fmt::rate(d.s.up)), r(right - 120.0, row(3), 120.0, 21.0), 14.0, MED, cv.mid(), Al::R);
-    name("up", row(4));
-    cv.label(&fmt::uptime(d.s.uptime), r(P + 42.0, row(4), 200.0, 21.0), 14.0, MED, cv.mid(), Al::L);
+    if w.shows("net") {
+        let y = next();
+        name("net", y);
+        cv.label(&format!("↓ {}", fmt::rate(d.s.down)), r(P + 42.0, y, 130.0, 21.0), 14.0, SEMI, cv.hi(), Al::L);
+        cv.label(&format!("↑ {}", fmt::rate(d.s.up)), r(right - 120.0, y, 120.0, 21.0), 14.0, MED, cv.mid(), Al::R);
+    }
+    if w.shows("up") {
+        let y = next();
+        name("up", y);
+        cv.label(&fmt::uptime(d.s.uptime), r(P + 42.0, y, 200.0, 21.0), 14.0, MED, cv.mid(), Al::L);
+    }
 }
 
 /// The quietest readout: load and temperature in one centred line.
-fn stat_line(cv: &Cv, cfg: &Config, d: &Data, b: R) {
+fn stat_line(cv: &Cv, w: &Widget, cfg: &Config, d: &Data, b: R) {
     let deg = |t: Option<f32>| t.map(|v| fmt::temp(Some(v), cfg.general.fahrenheit)).unwrap_or_default();
     let mut parts: Vec<(String, Col)> = vec![];
     for (n, v, t) in [("cpu", Some(d.s.cpu), d.s.cpu_temp), ("gpu", d.s.gpu, d.s.gpu_temp), ("ram", Some(d.s.ram_pct()), None)] {
-        let Some(v) = v else { continue };
+        let Some(v) = v.filter(|_| w.shows(n)) else { continue };
         parts.push((format!("{}{n} ", if parts.is_empty() { "" } else { "    " }), cv.text.a(0.66)));
         parts.push((load(v), cv.hi()));
-        if t.is_some() {
+        if t.is_some() && w.shows("temp") {
             parts.push((format!(" {}", deg(t)), heat(cv, t, &cfg.general)));
         }
     }
@@ -844,43 +871,6 @@ fn calendar(cv: &Cv, d: &Data) {
             cv.label(&day.to_string(), b, 13.0, SEMI, Col(0.03, 0.03, 0.04, 1.0), Al::C);
         } else {
             cv.label(&day.to_string(), b, 13.0, REG, if day < t.wDay as u32 { cv.mid() } else { cv.hi() }, Al::C);
-        }
-    }
-}
-
-fn custom(cv: &Cv, ui: &mut Ui, w: &Widget, cfg: &Config, d: &Data) {
-    let v = fmt::Vars { s: &d.s, media: &d.media, weather: d.weather.as_ref(), now: &d.now, fahrenheit: cfg.general.fahrenheit };
-    let mut y = P;
-    if w.lines.is_empty() {
-        cv.label("Empty custom widget", r(P, y, W - 2.0 * P, 20.0), 13.0, REG, cv.mid(), Al::L);
-    }
-    for (i, l) in w.lines.iter().enumerate() {
-        let h = line_height(l);
-        let b = r(P, y, W - 2.0 * P, h);
-        y += h;
-        let (tag, rest) = l.split_once(' ').unwrap_or((l.as_str(), ""));
-        match tag {
-            "#" => cv.label(&v.expand(rest), b, 28.0, SEMI, cv.hi(), Al::L),
-            "##" => cv.label(&v.expand(rest), b, 19.0, SEMI, cv.hi(), Al::L),
-            "-" => cv.label(&v.expand(rest), b, 12.0, REG, cv.mid(), Al::L),
-            "bar" => {
-                let k = ui.ease(id("cbar", i), v.number(rest.trim()).unwrap_or(0.0), 9.0);
-                cv.level(r(b.x, b.y + 5.0, b.w, 11.0), k / 100.0, cv.accent.a(0.92));
-            }
-            "graph" => {
-                let q = match rest.trim() {
-                    "gpu" => &d.s.hist.gpu,
-                    "cpu_temp" => &d.s.hist.cpu_temp,
-                    "gpu_temp" => &d.s.hist.gpu_temp,
-                    "down" => &d.s.hist.down,
-                    "up" => &d.s.hist.up,
-                    _ => &d.s.hist.cpu,
-                };
-                let top = if matches!(rest.trim(), "down" | "up") { q.iter().fold(100_000f32, |a, b| a.max(*b)) } else { 100.0 };
-                let pts: Vec<f32> = q.iter().map(|x| x / top).collect();
-                cv.graph(r(b.x, b.y + 6.0, b.w, b.h - 12.0), &pts, 60, cv.accent.a(0.9));
-            }
-            _ => cv.label(&v.expand(l), b, 14.0, MED, cv.hi(), Al::L),
         }
     }
 }

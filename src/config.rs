@@ -157,6 +157,8 @@ pub struct General {
     pub lock_layout: bool,
     /// Screen for the bar and dock: 0 is the main display, then left to right.
     pub screen: u32,
+    /// Screen for the layouts, counted the same way. Left out, they share the taskbar's.
+    pub widgets_screen: Option<u32>,
     pub refresh_ms: u32,
     pub fahrenheit: bool,
     pub warm_at: f32,
@@ -259,6 +261,21 @@ pub struct Widget {
     pub opacity: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub accent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Empty means the same as everywhere else.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub font: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub meter: String,
+    /// Parts of the System widget that are left out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hide: Vec<String>,
+    /// Width and text position of a custom widget.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<f32>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub align: String,
     /// Clock text, or the first/second line where a widget has one.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub format: String,
@@ -299,6 +316,7 @@ impl Default for General {
             snap: true,
             lock_layout: false,
             screen: 0,
+            widgets_screen: None,
             refresh_ms: 1000,
             fahrenheit: false,
             warm_at: 78.0,
@@ -379,10 +397,22 @@ impl Default for Widget {
             locked: false,
             opacity: None,
             accent: None,
+            color: None,
+            font: String::new(),
+            meter: String::new(),
+            hide: vec![],
+            width: None,
+            align: String::new(),
             format: String::new(),
             subtitle: String::new(),
             lines: vec![],
         }
+    }
+}
+
+impl Widget {
+    pub fn shows(&self, part: &str) -> bool {
+        !self.hide.iter().any(|h| h == part)
     }
 }
 
@@ -431,13 +461,37 @@ pub fn path() -> PathBuf {
     dir().join("config.toml")
 }
 
+fn damaged(s: &str) -> bool {
+    s.trim_matches(|c: char| c == '\0' || c.is_whitespace()).is_empty()
+}
+
+/// Reaches the disk before it takes the old file's place, so a power cut leaves one or the other.
+fn replace(to: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = to.with_extension("toml.tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(tmp, to)
+}
+
 impl Config {
     /// Returns the config and, when the file exists but cannot be parsed, why.
     pub fn load() -> (Config, Option<String>) {
-        match std::fs::read_to_string(path()) {
+        let mut text = std::fs::read_to_string(path());
+        let backup = dir().join("config.backup.toml");
+        // A power cut can leave the file empty or full of zeros.
+        if text.as_ref().is_ok_and(|s| damaged(s)) {
+            text = std::fs::read_to_string(&backup);
+        }
+        match text {
             Err(_) => (Config::default().upgrade(), None),
             Ok(s) => match toml::from_str::<Config>(&s) {
                 Ok(c) => {
+                    if std::fs::read_to_string(&backup).ok().as_ref() != Some(&s) {
+                        let _ = replace(&backup, &s);
+                    }
                     let mut c = c.upgrade();
                     c.sanitize();
                     (c, None)
@@ -488,10 +542,7 @@ impl Config {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(dir());
         if let Ok(s) = toml::to_string_pretty(self) {
-            let tmp = dir().join("config.toml.tmp");
-            if std::fs::write(&tmp, annotate(&s)).is_ok() {
-                let _ = std::fs::rename(&tmp, path());
-            }
+            let _ = replace(&path(), &annotate(&s));
         }
     }
 
@@ -567,6 +618,7 @@ impl Config {
         let mut next = self.widgets.iter().map(|w| w.id).max().unwrap_or(0) + 1;
         for w in &mut self.widgets {
             w.scale = w.scale.clamp(0.4, 3.0);
+            w.width = w.width.map(|v| v.clamp(180.0, 640.0));
             if w.id == 0 || !seen.insert(w.id) {
                 w.id = next;
                 seen.insert(next);
@@ -629,7 +681,8 @@ pub const PRESETS: &[Preset] = &[
     preset("Flat", "Solid black, square, plain", "#000000", 0.90, 0.0, 0.0, 0.0, "#FFFFFF", 0.0, "bar"),
     preset("Midnight", "Deep blue, ice accent", "#0A1C52", 0.66, 1.0, 0.40, 0.55, "#8FB4FF", 22.0, "dots"),
     preset("Ember", "Dark red, orange accent", "#4A1006", 0.66, 1.0, 0.40, 0.55, "#FF8A5C", 22.0, "bar"),
-    preset("Phosphor", "Black, terminal green", "#020A04", 0.86, 0.0, 0.0, 0.25, "#5CFF8F", 4.0, "ticks"),
+    preset("Phosphor", "Black, terminal green", "#020A04", 0.86, 0.0, 0.0, 0.25, "#5CFF8F", 4.0, "text"),
+    preset("Console", "See-through, square, written", "#050608", 0.62, 1.0, 0.0, 0.35, "#FFFFFF", 3.0, "text"),
 ];
 
 impl Theme {
@@ -686,5 +739,24 @@ mod tests {
         assert_eq!(c.theme.opacity, 1.0);
         assert_eq!(c.theme.radius, 22.0);
         assert_ne!(c.widgets[0].id, c.widgets[1].id);
+    }
+}
+
+#[cfg(test)]
+mod power_cut {
+    #[test]
+    fn a_damaged_file_is_noticed() {
+        assert!(super::damaged("\0\0\0\0"));
+        assert!(super::damaged(" \n"));
+        assert!(!super::damaged("version = 2"));
+    }
+
+    #[test]
+    fn replacing_leaves_the_new_text() {
+        let p = std::env::temp_dir().join("radon-replace-test.toml");
+        super::replace(&p, "a").unwrap();
+        super::replace(&p, "b").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "b");
+        let _ = std::fs::remove_file(p);
     }
 }

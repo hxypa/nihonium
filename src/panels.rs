@@ -11,6 +11,8 @@ use crate::ui::*;
 use crate::widgets::{heat, transport};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
+/// An app that wants attention.
+const CALL: Col = Col(1.0, 0.62, 0.27, 1.0);
 /// Text sizes shared by everything here: captions, body, headings.
 const T1: f32 = 12.0;
 const T2: f32 = 13.0;
@@ -65,13 +67,6 @@ pub fn bar(cv: &Cv, ui: &mut Ui, w: f32, cfg: &Config, d: &Data) {
     wheel_volume(ui, d, c);
     cv.icon(net_glyph(d), c, 15.0, cv.hi());
 
-    if cfg.tweaks.hide_taskbar {
-        let c = take(30.0);
-        if chip(ui, "tray", c).clicked {
-            ui.acts.push(Act::PeekTaskbar);
-        }
-        cv.icon('\u{E70E}', c, 11.0, cv.hi());
-    }
     if let Some(p) = d.s.battery {
         cv.label(&format!("{p}%"), take(44.0), T1, REG, cv.hi(), Al::C);
     }
@@ -203,7 +198,7 @@ pub fn plan(g: &Gfx, cfg: &Config, d: &Data) -> Plan {
     let two_lines = !bottom.is_empty() && plate_h >= 38.0;
     let line = |s: &str| g.text_width(&cfg.theme.font, s, T1, REG);
     let clock = line(&top).max(if two_lines { line(&bottom) } else { 0.0 }).ceil() + 20.0;
-    let tray = clock + 36.0 + if d.s.battery.is_some() { 36.0 } else { 0.0 } + if cfg.tweaks.hide_taskbar { 26.0 } else { 0.0 } + CORNER;
+    let tray = clock + 64.0 + if d.s.battery.is_some() { 36.0 } else { 0.0 } + if cfg.tweaks.hide_taskbar { 26.0 } else { 0.0 } + CORNER;
     let n = d.dock.len() as f32 + 1.0;
     let icon = want.min(plate_h - 12.0);
     let step = icon + 14.0;
@@ -240,8 +235,6 @@ pub struct Taskbar {
     carry: Option<Carry>,
 }
 
-type Hover = Option<(String, f32, Option<usize>)>;
-
 /// The bar itself, without anything on it.
 pub fn dock_glass(cv: &Cv, p: &Plan, cfg: &Config, d: &Data) {
     let look = looks::find(&cfg.dock.look);
@@ -260,7 +253,7 @@ pub fn dock(cv: &Cv, ui: &mut Ui, st: &mut Taskbar, p: &Plan, cfg: &Config, d: &
     let look = looks::find(&cfg.dock.look);
     let accent = d.win_accent;
     let mut hover = None;
-    let mut busy = tray(cv, ui, cfg, d, p, &mut hover);
+    let mut busy = tray(cv, ui, cfg, d, p);
 
     // Buttons reach the screen edge, so a pointer pushed against it still hits them.
     let cell = |x: f32| r(x, 0.0, p.step, p.h);
@@ -298,7 +291,6 @@ pub fn dock(cv: &Cv, ui: &mut Ui, st: &mut Taskbar, p: &Plan, cfg: &Config, d: &
     cv.zoomed(zoom, c.cx(), p.plate.cy(), || logo(cv, r(c.cx() - k / 2.0, p.plate.cy() - k / 2.0, k, k), &cfg.dock.start_icon));
     if hit.hover {
         busy = true;
-        hover = Some(("Start".to_string(), c.cx(), None));
         if ui.right {
             ui.acts.push(Act::BarMenu);
         }
@@ -351,6 +343,8 @@ pub fn dock(cv: &Cv, ui: &mut Ui, st: &mut Taskbar, p: &Plan, cfg: &Config, d: &
         let a = ui.ease(i ^ 0x71, if on { pl.on } else if running { pl.run } else { pl.idle }, 18.0);
         cv.fill(q, radius, looks::ink(pl.color, accent).a(a));
         cv.fill(q, radius, cv.text.a(0.09 * g));
+        let call = ui.ease(i ^ 0xCA11, item.calling as u8 as f32, 8.0);
+        cv.fill(q, radius, CALL.a(0.34 * call));
         if pl.edge > 0.0 && a > 0.02 {
             cv.stroke(q.inset(0.5), (radius - 0.5).max(0.0), 1.0, cv.text.a(pl.edge * (0.5 + 0.5 * (a / pl.on.max(0.01)).min(1.0))));
         }
@@ -365,10 +359,10 @@ pub fn dock(cv: &Cv, ui: &mut Ui, st: &mut Taskbar, p: &Plan, cfg: &Config, d: &
                 Mark::None => {}
                 Mark::Line(wide, small, thick) => {
                     let wd = (small + (wide - small) * t).min(q.w);
-                    cv.fill(r(c.cx() - wd / 2.0, foot - thick, wd, thick), thick / 2.0, dim.mix(lit, t));
+                    cv.fill(r(c.cx() - wd / 2.0, foot - thick, wd, thick), thick / 2.0, dim.mix(lit, t).mix(CALL, call));
                 }
-                Mark::Under(thick) => cv.fill(r(c.x + 1.0, p.plate.y + p.plate.h - thick, c.w - 2.0, thick), 0.0, dim.a(0.75).mix(lit, t)),
-                Mark::Ring(wd) => cv.stroke(q.inset(wd / 2.0), (radius - wd / 2.0).max(0.0), wd, dim.a(0.8).mix(lit, t)),
+                Mark::Under(thick) => cv.fill(r(c.x + 1.0, p.plate.y + p.plate.h - thick, c.w - 2.0, thick), 0.0, dim.a(0.75).mix(lit, t).mix(CALL, call)),
+                Mark::Ring(wd) => cv.stroke(q.inset(wd / 2.0), (radius - wd / 2.0).max(0.0), wd, dim.a(0.8).mix(lit, t).mix(CALL, call)),
             }
         }
         if ui.pressed && hit.hover {
@@ -409,7 +403,7 @@ pub fn dock(cv: &Cv, ui: &mut Ui, st: &mut Taskbar, p: &Plan, cfg: &Config, d: &
 }
 
 /// Right end of the taskbar. Returns whether the pointer is on one of its buttons.
-fn tray(cv: &Cv, ui: &mut Ui, cfg: &Config, d: &Data, p: &Plan, hover: &mut Hover) -> bool {
+fn tray(cv: &Cv, ui: &mut Ui, cfg: &Config, d: &Data, p: &Plan) -> bool {
     let mut x = p.tray;
     let mut busy = false;
     let mut take = |ui: &mut Ui, name: &str, wd: f32| {
@@ -424,22 +418,18 @@ fn tray(cv: &Cv, ui: &mut Ui, cfg: &Config, d: &Data, p: &Plan, hover: &mut Hove
     if cfg.tweaks.hide_taskbar {
         let (c, hit) = take(ui, "t-tray", 26.0);
         cv.icon('\u{E70E}', c, 10.0, cv.hi());
-        if hit.hover {
-            *hover = Some(("Windows tray icons".into(), c.cx(), None));
-        }
         if hit.clicked {
             ui.acts.push(Act::PeekTaskbar);
         }
     }
-    let (c, hit) = take(ui, "t-controls", if d.s.battery.is_some() { 72.0 } else { 36.0 });
-    cv.icon(net_glyph(d), r(c.x, c.y, 36.0, c.h), 16.0, cv.hi());
+    // One button: both icons open the same menu.
+    let icons = 64.0;
+    let (c, hit) = take(ui, "t-controls", icons + if d.s.battery.is_some() { 36.0 } else { 0.0 });
+    cv.icon(net_glyph(d), r(c.x + 2.0, c.y, 28.0, c.h), 16.0, cv.hi());
+    cv.fill(r(c.x + 31.5, c.cy() - 8.0, 1.0, 16.0), 0.5, cv.text.a(0.34));
+    cv.icon(volume_glyph(d), r(c.x + 34.0, c.y, 28.0, c.h), 16.0, cv.hi());
     if let Some(b) = d.s.battery {
-        cv.label(&format!("{b}%"), r(c.x + 32.0, c.y, 36.0, c.h), T1, REG, cv.hi(), Al::L);
-    }
-    if hit.hover {
-        let net = d.net.network().map_or(if d.net.online { "Connected" } else { "Offline" }, |n| n.ssid.as_str());
-        let vol = if d.muted { "muted".into() } else { format!("volume {:.0}%", d.volume * 100.0) };
-        *hover = Some((format!("{net}, {vol}"), c.cx(), None));
+        cv.label(&format!("{b}%"), r(c.x + icons - 4.0, c.y, 36.0, c.h), T1, REG, cv.hi(), Al::L);
     }
     if hit.clicked {
         ui.acts.push(Act::Controls);
@@ -465,7 +455,6 @@ fn tray(cv: &Cv, ui: &mut Ui, cfg: &Config, d: &Data, p: &Plan, hover: &mut Hove
     cv.fill(r(x + 3.0, p.plate.cy() - p.plate.h * (0.16 + 0.10 * g), 1.0 + g, p.plate.h * (0.32 + 0.20 * g)), 0.5, cv.text.a(0.40 + 0.5 * g));
     if hit.hover {
         busy = true;
-        *hover = Some(("Show desktop".into(), c.cx(), None));
     }
     if hit.clicked {
         ui.acts.push(Act::ShowDesktop);
@@ -770,8 +759,8 @@ pub fn controls(cv: &Cv, ui: &mut Ui, st: &mut Controls, size: (f32, f32), cfg: 
     }
     line(179.0);
     // Small switches
-    let cw = (w - 24.0) / 4.0;
-    for (k, (glyph, name, on)) in [('\u{E708}', "Dark", d.dark), ('\u{EC32}', "Awake", d.awake), ('\u{F7ED}', "Snip", false), ('\u{E713}', "Settings", false)].into_iter().enumerate() {
+    let cw = (w - 24.0) / 3.0;
+    for (k, (glyph, name, on)) in [('\u{EC32}', "Awake", d.awake), ('\u{F7ED}', "Snip", false), ('\u{E713}', "Settings", false)].into_iter().enumerate() {
         let c = r(12.0 + cw * k as f32, 186.0, cw, 50.0);
         let hit = ui.hit(id(name, 31), c);
         let g = ui.glow(id(name, 31), hit.hover);
@@ -781,9 +770,8 @@ pub fn controls(cv: &Cv, ui: &mut Ui, st: &mut Controls, size: (f32, f32), cfg: 
         cv.label(name, r(c.x, c.y + 29.0, cw, 16.0), T1, REG, ink, Al::C);
         if hit.clicked {
             match k {
-                0 => ui.acts.push(Act::Dark(!d.dark)),
-                1 => ui.acts.push(Act::Awake(!d.awake)),
-                2 => ui.acts.extend([Act::CloseSelf, Act::Snip]),
+                0 => ui.acts.push(Act::Awake(!d.awake)),
+                1 => ui.acts.extend([Act::CloseSelf, Act::Snip]),
                 _ => ui.acts.extend([Act::CloseSelf, Act::Settings]),
             }
         }

@@ -564,37 +564,6 @@ pub fn weather_text(code: u32) -> &'static str {
 
 // ---------------------------------------------------------------- system toggles
 
-const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-
-pub fn dark_mode() -> bool {
-    let (mut v, mut n) = (1u32, 4u32);
-    unsafe {
-        let _ = RegGetValueW(
-            HKEY_CURRENT_USER,
-            PERSONALIZE,
-            w!("AppsUseLightTheme"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some(&mut v as *mut u32 as _),
-            Some(&mut n),
-        );
-    }
-    v == 0
-}
-
-pub fn set_dark_mode(on: bool) {
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::*;
-    let v: u32 = !on as u32;
-    unsafe {
-        for name in [w!("AppsUseLightTheme"), w!("SystemUsesLightTheme")] {
-            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, PERSONALIZE, name, REG_DWORD.0, Some(&v as *const u32 as _), 4);
-        }
-        let area = w!("ImmersiveColorSet");
-        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(area.0 as isize), SMTO_ABORTIFHUNG, 100, None);
-    }
-}
-
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 
 /// Whether Windows starts Radon, as its installer or the switch in the settings left it.

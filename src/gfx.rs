@@ -27,7 +27,8 @@ use windows_numerics::{Matrix3x2, Vector2, Vector3};
 pub const ICONS: &str = "Segoe Fluent Icons";
 
 /// Fonts inside the exe, so they work without being installed.
-const BUNDLED: [&[u8]; 6] = [
+const BUNDLED: [&[u8]; 7] = [
+    include_bytes!("../assets/fonts/DepartureMono.otf"),
     include_bytes!("../assets/fonts/GeistMono.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono.ttf"),
     include_bytes!("../assets/fonts/Quicksand.ttf"),
@@ -619,7 +620,7 @@ impl Cv<'_> {
             ended?;
             list.Close()?;
             self.dc.SetTransform(&Matrix3x2 { M11: 1.0, M22: 1.0, ..self.base });
-            let passes: &[(f32, f32)] = if light { &[(1.6, 0.85)] } else { &[(4.0, 0.75), (1.3, 0.80)] };
+            let passes: &[(f32, f32)] = if light { &[(1.8, 0.95), (0.8, 0.75)] } else { &[(4.0, 0.85), (1.6, 0.90), (0.7, 0.75)] };
             for (blur, alpha) in passes {
                 let e = self.dc.CreateEffect(&CLSID_D2D1Shadow)?;
                 e.SetInput(0, &list, true);
@@ -904,6 +905,11 @@ impl Cv<'_> {
 
     // composite pieces
 
+    /// Whether the look asks for things to be written the way a terminal would.
+    pub fn terminal(&self) -> bool {
+        matches!(self.meter.as_str(), "text" | "blocks")
+    }
+
     /// The level meter used everywhere, in the style the theme asks for. `v` is 0..1.
     pub fn level(&self, b: R, v: f32, c: Col) {
         let v = v.clamp(0.0, 1.0);
@@ -914,6 +920,28 @@ impl Cv<'_> {
                 self.fill(t, h / 2.0, self.off());
                 if v > 0.004 {
                     self.fill(R { w: (b.w * v).max(h), ..t }, h / 2.0, c);
+                }
+            }
+            "text" => {
+                // [||||||      ], in the letters of the font.
+                let (size, cw) = (13.0, self.width("||||||||||", 13.0, REG) / 10.0);
+                let n = ((b.w / cw).floor() as usize).clamp(3, 200) - 2;
+                let cell = b.w / (n + 2) as f32;
+                let at = |i: usize| r(b.x + cell * i as f32, b.cy() - 11.0, cell + 2.0, 22.0);
+                let lit = (v * n as f32).round() as usize;
+                self.label("[", at(0), size, REG, self.mid(), Al::L);
+                for i in 0..n {
+                    let on = i < lit;
+                    self.label(if on { "|" } else { "·" }, at(i + 1), size, REG, if on { c } else { self.off() }, Al::L);
+                }
+                self.label("]", at(n + 1), size, REG, self.mid(), Al::L);
+            }
+            "blocks" => {
+                let n = ((b.w + 1.0) / 7.0).floor().max(1.0) as usize;
+                let step = (b.w + 1.0) / n as f32;
+                for i in 0..n {
+                    let k = (v * n as f32 - i as f32).clamp(0.0, 1.0);
+                    self.fill(r(b.x + step * i as f32, b.y, step - 1.0, b.h), 0.0, self.off().mix(c, k));
                 }
             }
             "dots" => {
@@ -986,7 +1014,7 @@ mod tests {
     fn every_icon_and_font_is_in_the_exe() {
         let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap() };
         let f = load_fonts(&dw).unwrap();
-        for n in ["Geist Mono", "JetBrains Mono", "Quicksand", "Electroharmonix", SOLID, BRANDS] {
+        for n in ["Departure Mono", "Geist Mono", "JetBrains Mono", "Quicksand", "Electroharmonix", SOLID, BRANDS] {
             assert!(f.names.contains(&n.to_lowercase()), "{n} is missing from {:?}", f.names);
         }
         for (name, font, c) in crate::widgets::GLYPHS {

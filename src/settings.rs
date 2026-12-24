@@ -8,7 +8,8 @@ use crate::looks::{self, Glass, Look, Mark, Shape, LOOKS, MENUS};
 use crate::panels::{app_icon, logo};
 use crate::services::Update;
 use crate::ui::*;
-use crate::widgets::{self, default_lines, glyph, kind, KINDS};
+use crate::custom::{self, PREMADES};
+use crate::widgets::{self, glyph, kind, KINDS, PARTS};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 pub const SIZE: (f32, f32) = (940.0, 660.0);
@@ -32,11 +33,12 @@ const TINTS: &[&str] = &["#050608", "#000000", "#14161A", "#060B1E", "#04140F", 
 
 /// Name, what it is, title font, text font.
 const FONT_SETS: &[(&str, &str, &str, &str)] = &[
-    ("Mixed", "Arrancar titles, Consolas text", "Arrancar", "Consolas"),
-    ("Terminal", "Consolas everywhere", "Consolas", "Consolas"),
-    ("Classy", "Arrancar titles, Palatino text", "Arrancar", "Palatino Linotype"),
+    ("Mixed", "Arrancar and Consolas", "Arrancar", "Consolas"),
+    ("Terminal", "Consolas", "Consolas", "Consolas"),
+    ("Pixel", "Departure Mono", "Departure Mono", "Departure Mono"),
+    ("Classy", "Arrancar and Palatino", "Arrancar", "Palatino Linotype"),
 ];
-const TERMINAL: &[&str] = &["Consolas", "Cascadia Mono", "JetBrains Mono", "Geist Mono", "Lucida Console", "Courier New"];
+const TERMINAL: &[&str] = &["Consolas", "Departure Mono", "Cascadia Mono", "JetBrains Mono", "Geist Mono", "Lucida Console"];
 const CLASSY: &[&str] = &["Arrancar", "Palatino Linotype", "Georgia", "Constantia", "Sitka Display", "Gabriola"];
 
 pub const REPO: &str = "https://github.com/hxypa/radon";
@@ -46,6 +48,8 @@ pub struct Settings {
     pub page: usize,
     pub pick: Option<u32>,
     pub adding: bool,
+    /// Line of a custom widget that a clicked value goes into.
+    line: usize,
     /// Which list the Styles page shows.
     styles: usize,
     /// What a click on a font changes: titles and text, titles, or text.
@@ -246,7 +250,7 @@ pub fn draw(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Data)
     st.page = st.page.min(PAGES.len() - 1);
     cv.label(PAGES[st.page].0, r(SIDE + 28.0, 18.0, 300.0, 34.0), 21.0, SEMI, cv.hi(), Al::L);
     if st.page == WIDGETS {
-        widget_page(cv, ui, st, cfg, r(SIDE + 28.0, 64.0, w - SIDE - 56.0, h - 84.0));
+        widget_page(cv, ui, st, cfg, d, r(SIDE + 28.0, 64.0, w - SIDE - 56.0, h - 84.0));
         return;
     }
     let view = r(SIDE + 20.0, 58.0, w - SIDE - 28.0, h - 72.0);
@@ -635,7 +639,7 @@ fn glass(f: &mut Form, cfg: &mut Config) {
     f.color("Tint", TINTS, &mut t.tint);
     f.color("Accent", ACCENTS, &mut t.accent);
     f.color("Text", &["#FFFFFF", "#E8ECF4", "#FFF4E2", "#0A0B0D"], &mut t.text);
-    f.named("Meters", &[("Ticks", "ticks"), ("Bar", "bar"), ("Dots", "dots")], &mut t.meter);
+    f.named("Meters", &[("Ticks", "ticks"), ("Bar", "bar"), ("Dots", "dots"), ("Blocks", "blocks"), ("Text", "text")], &mut t.meter);
     f.slider("Size of everything", &mut t.scale, 0.6, 2.0, pct);
     f.toggle("Colour the player from album art", &mut t.art_accent);
 }
@@ -647,15 +651,15 @@ fn fonts(f: &mut Form, st: &mut Settings, cfg: &mut Config, d: &Data) {
     let here = |n: &str| cv.g.usable(n);
     let top = f.y;
     for (n, (name, about, title, text)) in FONT_SETS.iter().enumerate() {
-        let c = grid(f.x, top, f.w, 3, 16.0, 108.0, 150.0, n);
+        let c = grid(f.x, top, f.w, 4, 12.0, 100.0, 142.0, n);
         let on = cfg.theme.display == *title && cfg.theme.font == *text;
         let (clicked, g) = f.card("font-set", n, c, 10.0, on);
         cv.fill(c, 10.0, cv.text.a(0.06 + 0.03 * g));
         let time = fmt::time(&d.now, "h:mm tt");
         let face = cv.g.pick(&[title, text], &time);
-        cv.on_line(&face, &time, c.cx(), c.y + 50.0, 30.0, REG, cv.hi(), cv.hi(), 0.0);
+        cv.on_line(&face, &time, c.cx(), c.y + 48.0, 24.0, REG, cv.hi(), cv.hi(), 0.0);
         let body = cv.g.pick(&[text, "Consolas"], "Ag");
-        cv.text_in(&body, &fmt::time(&d.now, "dddd, d MMMM"), r(c.x, c.y + 64.0, c.w, 20.0), 13.0, REG, cv.mid(), Al::C);
+        cv.text_in(&body, &fmt::time(&d.now, "dddd, d MMMM"), r(c.x, c.y + 60.0, c.w, 20.0), 12.0, REG, cv.mid(), Al::C);
         f.caption(name, c, on, g);
         cv.label(about, r(c.x + 1.0, c.y + c.h + 25.0, c.w, 16.0), 12.0, REG, cv.low(), Al::L);
         if clicked {
@@ -663,7 +667,7 @@ fn fonts(f: &mut Form, st: &mut Settings, cfg: &mut Config, d: &Data) {
             f.ui.changed = true;
         }
     }
-    f.y = top + 164.0;
+    f.y = top + 156.0;
     if !here("Arrancar") {
         f.get_font("Arrancar", "Arrancar isn't on this PC yet, so its place is taken by the text font.", "https://www.fontspace.com/arrancar-font-f77176");
     }
@@ -715,7 +719,64 @@ fn fonts(f: &mut Form, st: &mut Settings, cfg: &mut Config, d: &Data) {
 
 // ---------------------------------------------------------------- widgets
 
-fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, b: R) {
+/// Every widget that can be added: the ready-made ones as they will look, then the plain kinds.
+fn add_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Data, area: R) {
+    let key = id("add-height", 0);
+    let height = *ui.values.get(&key).unwrap_or(&0.0);
+    let off = ui.scroll(cv, "adding", area, height);
+    ui.clip = Some(area);
+    let (mut new, mut end) = (None, 0.0);
+    cv.clip(area, || {
+        let mut f = Form { cv, ui, x: area.x + 4.0, y: area.y - off, w: area.w - 18.0 };
+        f.title("Ready-made");
+        f.note("Everything inside these can be changed after you add one.");
+        let top = f.y + 2.0;
+        for (n, p) in PREMADES.iter().enumerate() {
+            let c = grid(f.x, top, f.w, 2, 14.0, 126.0, 162.0, n);
+            let (clicked, g) = f.card("premade", n, c, 10.0, false);
+            let w = p.widget();
+            wallpaper(cv, c, 10.0);
+            let s = widgets::size(&w, d);
+            let k = ((c.w - 24.0) / s.0).min((c.h - 20.0) / s.1);
+            cv.scaled(k, c.cx() - s.0 * k / 2.0, c.cy() - s.1 * k / 2.0, |cv| widgets::draw(cv, &mut Ui::still(), &w, cfg, d));
+            f.caption(p.name, c, false, g);
+            if clicked {
+                new = Some(w);
+            }
+        }
+        f.y = top + 162.0 * PREMADES.len().div_ceil(2) as f32 + 6.0;
+        f.title("Everything else");
+        let top = f.y;
+        for (n, k) in KINDS.iter().enumerate() {
+            let c = grid(f.x, top, f.w, 3, 12.0, 78.0, 90.0, n);
+            let hit = f.ui.hit(id("add", n), c);
+            let g = f.ui.glow(id("add", n), hit.hover);
+            cv.fill(c, 12.0, cv.text.a(0.06 + 0.08 * g));
+            cv.icon(k.icon, r(c.x, c.y + 12.0, c.w, 28.0), 20.0, cv.hi());
+            cv.label(k.name, r(c.x, c.y + 46.0, c.w, 20.0), 13.0, REG, cv.hi(), Al::C);
+            if hit.clicked {
+                new = Some(Widget { kind: k.key.into(), ..Default::default() });
+            }
+        }
+        end = top + 90.0 * KINDS.len().div_ceil(3) as f32 + off - area.y;
+    });
+    ui.clip = None;
+    if (end - height).abs() > 0.5 {
+        ui.values.insert(key, end);
+        ui.animating = true;
+    }
+    if let Some(w) = new {
+        let w = Widget { id: cfg.next_id(), x: i32::MIN, ..w };
+        st.pick = Some(w.id);
+        st.line = 0;
+        st.adding = false;
+        cfg.free();
+        cfg.widgets.push(w);
+        ui.changed = true;
+    }
+}
+
+fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, d: &Data, b: R) {
     let lw = 256.0;
     if st.pick.is_none_or(|p| !cfg.widgets.iter().any(|w| w.id == p)) {
         st.pick = cfg.widgets.first().map(|w| w.id);
@@ -736,7 +797,7 @@ fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, b: R) 
             let k = kind(&w.kind);
             let ink = if w.enabled { cv.hi() } else { cv.mid() };
             cv.icon(k.map_or('\u{E897}', |k| k.icon), r(c.x + 8.0, c.y, 26.0, c.h), 15.0, ink);
-            cv.label(k.map_or(w.kind.as_str(), |k| k.name), r(c.x + 42.0, c.y, 150.0, c.h), 13.0, REG, ink, Al::L);
+            cv.label(&widgets::title(w), r(c.x + 42.0, c.y, 150.0, c.h), 13.0, REG, ink, Al::L);
             if t {
                 ui.acts.push(Act::Enable(w.id, !w.enabled));
             }
@@ -756,25 +817,7 @@ fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, b: R) 
     let x = b.x + lw + 24.0;
     let area = r(x, b.y, b.x + b.w - x, b.h);
     if st.adding {
-        for (n, k) in KINDS.iter().enumerate() {
-            let c = grid(area.x, area.y, area.w, 3, 12.0, 78.0, 90.0, n);
-            let hit = ui.hit(id("add", n), c);
-            let g = ui.glow(id("add", n), hit.hover);
-            cv.fill(c, 12.0, cv.text.a(0.06 + 0.08 * g));
-            cv.icon(k.icon, r(c.x, c.y + 12.0, c.w, 28.0), 20.0, cv.hi());
-            cv.label(k.name, r(c.x, c.y + 46.0, c.w, 20.0), 13.0, REG, cv.hi(), Al::C);
-            if hit.clicked {
-                let mut nw = Widget { id: cfg.next_id(), kind: k.key.into(), x: i32::MIN, ..Default::default() };
-                if k.key == "custom" {
-                    nw.lines = default_lines();
-                }
-                st.pick = Some(nw.id);
-                st.adding = false;
-                cfg.free();
-                cfg.widgets.push(nw);
-                ui.changed = true;
-            }
-        }
+        add_page(cv, ui, st, cfg, d, area);
         return;
     }
 
@@ -795,7 +838,7 @@ fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, b: R) 
         let w = &mut cfg.widgets[at];
         let k = kind(&w.kind);
         let mut f = Form { cv, ui, x: area.x, y: area.y - off, w: area.w - 12.0 };
-        f.title(k.map_or("Unknown", |k| k.name));
+        f.title(&widgets::title(w));
         if let Some(v) = k.map(|k| k.variants).filter(|v| !v.is_empty()) {
             if let Some(n) = f.choice("Style", v, w.variant as usize) {
                 w.variant = n as u32;
@@ -819,43 +862,33 @@ fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, b: R) 
             f.gap(6.0);
         }
         if w.kind == "custom" {
-            f.note("One item per line. # is large, ## medium, - dim.");
-            f.note("Also: bar cpu, bar gpu_temp, graph gpu, graph down.");
-            f.gap(2.0);
-            let mut del = None;
-            for (n, l) in w.lines.iter_mut().enumerate() {
-                let c = f.ui.input(cv, &format!("line{n}"), r(f.x, f.y, f.w - 38.0, 32.0), l, "Text, or {cpu} {gpu_temp} {time:h:mm tt}");
-                f.ui.changed |= c;
-                if f.ui.icon_button(cv, &format!("del{n}"), '\u{E711}', r(f.x + f.w - 32.0, f.y + 1.0, 30.0, 30.0), 11.0) {
-                    del = Some(n);
-                }
-                f.y += 38.0;
+            f.y = custom::editor(cv, f.ui, w, &mut st.line, f.x, f.y, f.w);
+            let mut wd = w.width.unwrap_or(custom::WIDTH);
+            if f.slider("Width", &mut wd, 180.0, 640.0, |v| format!("{v:.0}")) {
+                w.width = Some(wd.round());
             }
-            if let Some(n) = del {
-                w.lines.remove(n);
-                f.ui.changed = true;
-            }
-            if w.lines.len() < 24 && f.ui.button(cv, "Add line", r(f.x, f.y, 100.0, 30.0), false) {
-                w.lines.push(String::new());
-                f.ui.changed = true;
-            }
-            f.gap(44.0);
-            for l in [
-                "{cpu} {cpu_temp} {cpu_power} {cpu_clock} {cpu_name}",
-                "{gpu} {gpu_temp} {gpu_power} {gpu_fan} {gpu_clock}",
-                "{ram} {ram_used} {vram} {vram_used} {uptime}",
-                "{down} {up} {disk_read} {disk_write} {title} {artist}",
-                "{weather} {city} {user} {time:dddd h:mm tt}",
-            ] {
-                f.note(l);
-            }
-            f.gap(8.0);
+            f.named("Text sits", &[("Left", ""), ("Centre", "center"), ("Right", "right")], &mut w.align);
         }
         if w.kind == "weather" {
             f.text("City", &mut cfg.weather.city, "For example Lisbon");
             f.toggle("Fahrenheit and mph", &mut cfg.weather.fahrenheit);
             f.note("The city name is sent to open-meteo.com to get the forecast.");
             f.gap(6.0);
+        }
+        if w.kind == "system" {
+            f.gap(2.0);
+            for (key, name, _) in PARTS.iter().filter(|p| p.2.contains(&w.variant)) {
+                let mut on = w.shows(key);
+                // The last figure stays: an empty widget couldn't be found again.
+                let last = on && *key != "temp" && !PARTS.iter().any(|p| p.0 != *key && p.0 != "temp" && p.2.contains(&w.variant) && w.shows(p.0));
+                if f.toggle(name, &mut on) && !last {
+                    w.hide.retain(|h| h != key);
+                    if !on {
+                        w.hide.push(key.to_string());
+                    }
+                }
+            }
+            f.gap(4.0);
         }
         if w.kind == "links" {
             f.note("Choose the icons under Shortcuts.");
@@ -879,6 +912,17 @@ fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, b: R) 
             if a != before {
                 w.accent = Some(a);
             }
+            let mut a = w.color.clone().unwrap_or_else(|| cfg.theme.text.clone());
+            let before = a.clone();
+            f.color("Text", &ACCENTS[..4], &mut a);
+            if a != before {
+                w.color = Some(a);
+            }
+            f.named("Font", &[("Theme", ""), ("Consolas", "Consolas"), ("Pixel", "Departure Mono")], &mut w.font);
+            f.text("Or any font", &mut w.font, "Same as everywhere");
+            if matches!(w.kind.as_str(), "system" | "gpu" | "storage" | "custom") {
+                f.named("Meters", &[("Theme", ""), ("Ticks", "ticks"), ("Bar", "bar"), ("Dots", "dots"), ("Blocks", "blocks"), ("Text", "text")], &mut w.meter);
+            }
         }
         f.toggle("Keep above other windows", &mut w.on_top);
         f.toggle("Click through", &mut w.click_through);
@@ -886,9 +930,12 @@ fn widget_page(cv: &Cv, ui: &mut Ui, st: &mut Settings, cfg: &mut Config, b: R) 
         f.gap(6.0);
         copy = f.ui.button(cv, "Duplicate", r(f.x, f.y, 104.0, 32.0), false);
         remove = f.ui.button(cv, "Remove", r(f.x + 114.0, f.y, 104.0, 32.0), false);
-        if (w.opacity.is_some() || w.accent.is_some()) && f.ui.button(cv, "Match theme", r(f.x + 228.0, f.y, 120.0, 32.0), false) {
+        if (w.opacity.is_some() || w.accent.is_some() || w.color.is_some() || !w.font.is_empty() || !w.meter.is_empty()) && f.ui.button(cv, "Match theme", r(f.x + 228.0, f.y, 120.0, 32.0), false) {
             w.opacity = None;
             w.accent = None;
+            w.color = None;
+            w.font.clear();
+            w.meter.clear();
             f.ui.changed = true;
         }
         f.gap(40.0);
@@ -933,8 +980,17 @@ fn taskbar(f: &mut Form, cfg: &mut Config, d: &Data) {
     f.gap(6.0);
     if d.screens > 1 {
         let names = ["Main", "Second", "Third", "Fourth"];
-        if let Some(n) = f.choice("Screen", &names[..d.screens.min(4)], cfg.general.screen as usize) {
+        let names = &names[..d.screens.min(4)];
+        let widgets = cfg.general.widgets_screen.unwrap_or(cfg.general.screen);
+        if let Some(n) = f.choice("Taskbar screen", names, cfg.general.screen as usize) {
+            // The widgets stay where they are.
+            cfg.general.widgets_screen = Some(widgets);
             cfg.general.screen = n as u32;
+        }
+        if !cfg.layout.is_empty() {
+            if let Some(n) = f.choice("Widgets screen", names, widgets as usize) {
+                cfg.general.widgets_screen = Some(n as u32);
+            }
         }
     }
     if cfg.dock.enabled {

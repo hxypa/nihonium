@@ -5,6 +5,7 @@
 //! drains the queue, so no handler ever runs while another one is borrowing state.
 
 mod config;
+mod custom;
 mod fmt;
 mod gfx;
 mod layouts;
@@ -112,7 +113,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_ENDSESSION if wp.0 != 0 => shell::restore_taskbar(),
         WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP | WM_FONTCHANGE | WM_MOUSEWHEEL | WM_CHAR | WM_KEYDOWN | WM_HOTKEY
         | WM_ACTIVATE | WM_DPICHANGED | WM_DISPLAYCHANGE | WM_DESTROY | WM_CAPTURECHANGED | WM_WAKE..=WM_FAKE => queue(),
-        _ if m == taskbar_created() => queue(),
+        _ if m == taskbar_created() || m == shell_hook() => queue(),
         _ => {}
     }
     DefWindowProcW(h, m, wp, lp)
@@ -121,6 +122,19 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
 fn taskbar_created() -> u32 {
     static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *M.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) })
+}
+
+/// Windows tells every window registered for it when an app flashes its taskbar button.
+fn shell_hook() -> u32 {
+    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| unsafe { RegisterWindowMessageW(w!("SHELLHOOK")) })
+}
+
+/// Explorer brought its taskbar back: react now rather than at the next tick.
+unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
+    if object == 0 && matches!(shell::class_of(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+        post(WM_FOREGROUND);
+    }
 }
 
 unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
@@ -199,6 +213,8 @@ struct App {
     net: Arc<Mutex<net::Net>>,
     net_tx: Sender<net::NetCmd>,
     update: Arc<Mutex<services::Update>>,
+    /// Windows that flashed and haven't been looked at since.
+    alerts: std::collections::HashSet<isize>,
     fonts_time: Option<SystemTime>,
     fonts_at: Option<Instant>,
     dock_model: shell::DockModel,
@@ -268,9 +284,13 @@ fn screens() -> Vec<HMONITOR> {
 
 /// The screen chosen for the bar and dock.
 fn primary() -> (R, R, isize, f32) {
+    nth_screen(SCREEN.load(Ordering::Relaxed))
+}
+
+/// A screen by its number, or the main one while that is away.
+fn nth_screen(n: u32) -> (R, R, isize, f32) {
     let v = screens();
-    let n = SCREEN.load(Ordering::Relaxed) as usize;
-    monitor(v.get(n).or(v.first()).copied().unwrap_or_default())
+    monitor(v.get(n as usize).or(v.first()).copied().unwrap_or_default())
 }
 
 /// Stands in for the pointer while a drag is being tested.
@@ -318,8 +338,7 @@ impl App {
                 title: String::new(),
                 volume: vol.0,
                 muted: vol.1,
-                dark: services::dark_mode(),
-                awake: false,
+                    awake: false,
                 notices: vec![],
                 screens: 1,
                 links: 6,
@@ -346,6 +365,7 @@ impl App {
             net,
             net_tx,
             update: Default::default(),
+            alerts: Default::default(),
             fonts_time: fonts_mtime(),
             fonts_at: None,
             dock_model: Default::default(),
@@ -408,10 +428,15 @@ impl App {
             self.data.title = "Notes".into();
             let all = self.apps.lock().unwrap().clone();
             let find = |n: &&str| all.iter().find(|a| a.name == **n);
-            return STOCK.iter().filter_map(find).take(6).enumerate().map(|(i, a)| shell::DockItem { key: a.key.clone(), name: a.name.clone(), pinned: true, windows: if i < 3 { vec![i as isize + 1] } else { vec![] } }).collect();
+            return STOCK.iter().filter_map(find).take(6).enumerate().map(|(i, a)| shell::DockItem { key: a.key.clone(), name: a.name.clone(), pinned: true, windows: if i < 3 { vec![i as isize + 1] } else { vec![] }, calling: false }).collect();
         }
+        self.alerts.remove(&self.front);
         let k = &self.cfg.dock;
-        self.dock_model.build(&k.pins, &k.order, k.show_running)
+        let mut v = self.dock_model.build(&k.pins, &k.order, k.show_running);
+        for i in &mut v {
+            i.calling = i.windows.iter().any(|w| self.alerts.contains(w));
+        }
+        v
     }
 
     fn set_layout(&mut self, name: &str) {
@@ -423,12 +448,17 @@ impl App {
         self.realign();
     }
 
+    /// The screen chosen for the layouts.
+    fn widget_screen(&self) -> (R, R, isize, f32) {
+        nth_screen(self.cfg.general.widgets_screen.unwrap_or(self.cfg.general.screen))
+    }
+
     /// Puts an untouched layout back in line with the free screen area.
     fn realign(&mut self) {
         if self.cfg.layout.is_empty() {
             return;
         }
-        let (_, work, _, dpi) = primary();
+        let (_, work, _, dpi) = self.widget_screen();
         let c = &mut self.cfg;
         let k = dpi * c.theme.scale;
         let mut by = 1.0;
@@ -603,7 +633,7 @@ impl App {
 
         if self.cfg.tweaks.hide_taskbar {
             if self.peek_until.is_none() {
-                shell::hide_taskbar(primary().2, self.borrows());
+                shell::hide_taskbar(0, self.borrows());
             }
             if !self.guard {
                 self.guard = true;
@@ -696,6 +726,8 @@ impl App {
             && c.tweaks.hide_taskbar
             && !c.dock.auto_hide
             && panels::plan(&self.g, c, &self.data).h * c.theme.scale <= 48.5
+            // Space held on every screen would leave an empty strip on the ones without Radon.
+            && screens().len() == 1
             && shell::taskbar_holds_space(primary().2)
     }
 
@@ -727,6 +759,11 @@ impl App {
             let last = self.wins[i].ui.values.get(&key).copied();
             if last != Some(t as f32) {
                 self.wins[i].ui.values.insert(key, t as f32);
+                if !is_new {
+                    // Registering afresh, as a strip Windows dropped doesn't come back by moving it.
+                    SHAppBarMessage(ABM_REMOVE, &mut d);
+                    SHAppBarMessage(ABM_NEW, &mut d);
+                }
                 SHAppBarMessage(ABM_SETPOS, &mut d);
             }
         }
@@ -763,7 +800,6 @@ impl App {
                 self.controls = Default::default();
                 self.data.net.error.clear();
                 let _ = self.net_tx.send(net::NetCmd::Look);
-                self.data.dark = services::dark_mode();
                 self.poll_volume();
             }
             _ => {
@@ -813,6 +849,16 @@ impl App {
             let _ = SetFocus(Some(h));
         }
         self.wins[i].scene.appear(&self.g, 0.97, 200);
+    }
+
+    /// The Windows key opened the Windows Start menu: show Radon's in its place.
+    fn windows_key(&mut self) {
+        self.toggle_panel(Role::Start);
+        match self.find(Role::Start) {
+            // Windows closes its own as soon as it loses the focus.
+            Some(i) => shell::take_focus(self.wins[i].hwnd),
+            None => shell::dismiss_start(),
+        }
     }
 
     fn toggle_panel(&mut self, role: Role) {
@@ -1078,11 +1124,6 @@ impl App {
                 self.data.muted = m;
                 self.dirty(|r| matches!(r, Role::Bar | Role::Dock | Role::Controls));
             }
-            Act::Dark(on) => {
-                services::set_dark_mode(on);
-                self.data.dark = on;
-                self.dirty(|r| r == Role::Controls);
-            }
             Act::Awake(on) => {
                 self.data.awake = on;
                 unsafe {
@@ -1094,10 +1135,15 @@ impl App {
             Act::Snip => shell::open("ms-screenclip:"),
             Act::PeekTaskbar => {
                 if self.cfg.tweaks.hide_taskbar {
-                    self.peek_until = Some(Instant::now() + Duration::from_secs(10));
+                    self.peek_until = Some(Instant::now() + Duration::from_secs(3));
                     self.end_hover();
-                    shell::peek_taskbar(primary().2);
-                    self.show_dock(false);
+                    let (x, y) = cursor();
+                    let (x, y) = self.find(Role::Dock).map_or((x, y), |i| {
+                        let mut b = RECT::default();
+                        let _ = unsafe { GetWindowRect(self.wins[i].hwnd, &mut b) };
+                        (x.clamp(b.left, b.right.max(b.left)), b.top)
+                    });
+                    shell::open_tray(x, y - 8);
                 }
             }
             Act::Settings => self.open_panel(Role::Settings),
@@ -1346,7 +1392,7 @@ impl App {
         self.end_hover();
         let mut items = vec![(1, "Task Manager", false), (2, "Notifications", false), (3, "Show desktop", false), (7, "Show or hide desktop icons", false), (0, "", false)];
         if self.cfg.tweaks.hide_taskbar {
-            items.push((4, "Show Windows taskbar for a moment", false));
+            items.push((4, "Show tray icons", false));
         }
         items.extend([(5, "Window previews", self.cfg.dock.previews), (6, "Taskbar settings", false)]);
         match self.menu(&items) {
@@ -1664,12 +1710,18 @@ impl App {
                 WM_RBUTTONUP => self.tray_menu(),
                 _ => {}
             },
-            WM_FOREGROUND => self.slow_at = Instant::now(),
+            WM_FOREGROUND => {
+                self.slow_at = Instant::now();
+                if self.cfg.dock.enabled && self.cfg.dock.own_start && self.cfg.tweaks.hide_taskbar && shell::is_start(unsafe { GetForegroundWindow() }) {
+                    self.windows_key();
+                }
+            }
             WM_SHOW => match wp {
                 1 => self.toggle_panel(Role::Start),
                 2 => self.toggle_panel(Role::Controls),
                 3 => self.toggle_panel(Role::Clock),
                 4 => self.quit = true,
+                5 => self.act(Act::PeekTaskbar, Role::Dock),
                 n if n >= 10 && n - 10 < layouts::LAYOUTS.len() => {
                     self.act(Act::Layout(layouts::LAYOUTS[n - 10].0.into()), Role::Settings);
                 }
@@ -1689,6 +1741,18 @@ impl App {
                 self.apply();
             }
             WM_CLOSE => self.quit = true,
+            _ if m == shell_hook() => {
+                const FLASH: usize = 0x8006;
+                match wp {
+                    FLASH if lp != self.front => {
+                        self.alerts.insert(lp);
+                    }
+                    // Closed, or brought to the front (two codes for that).
+                    2 | 4 | 0x8004 if self.alerts.remove(&lp) => {}
+                    _ => return,
+                }
+                self.slow_at = Instant::now();
+            }
             _ if m == taskbar_created() => {
                 add_tray();
                 for r in [Role::Bar, Role::Dock] {
@@ -1880,7 +1944,7 @@ impl App {
         if self.cfg.dock.enabled || !self.frames_idle() {
             let dock = self.dock_items();
             let same = dock.len() == self.data.dock.len()
-                && dock.iter().zip(&self.data.dock).all(|(a, b)| a.key == b.key && a.windows == b.windows && a.pinned == b.pinned);
+                && dock.iter().zip(&self.data.dock).all(|(a, b)| a.key == b.key && a.windows == b.windows && a.pinned == b.pinned && a.calling == b.calling);
             if !same {
                 self.data.dock = dock;
                 if self.cfg.dock.enabled {
@@ -1892,13 +1956,17 @@ impl App {
             self.frames.apply(&self.cfg.tweaks, &self.dock_model.windows);
         }
         if self.cfg.tweaks.hide_taskbar {
+            if self.peek_until.is_some() && shell::tray_open() {
+                self.peek_until = Some(Instant::now() + Duration::from_millis(700));
+            }
             if self.peek_until.is_some_and(|t| t < Instant::now()) {
                 self.peek_until = None;
                 self.show_dock(true);
             }
             if self.peek_until.is_none() {
                 // Explorer shows it again on some events, so this repeats.
-                shell::hide_taskbar(primary().2, self.borrows());
+                shell::hide_taskbar(0, self.borrows());
+                self.keep_space();
             }
         }
         if self.cfg.bar.enabled || self.cfg.dock.enabled || self.find(Role::Controls).is_some() {
@@ -1908,7 +1976,7 @@ impl App {
         if self.cfg.widgets.iter().any(|w| w.enabled && self.find(Role::Widget(w.id)).is_none()) {
             self.apply();
         }
-        if !self.cfg.layout.is_empty() && self.work != primary().1 {
+        if !self.cfg.layout.is_empty() && self.work != self.widget_screen().1 {
             self.realign();
             self.apply();
         }
@@ -1956,6 +2024,25 @@ impl App {
         !t.color_borders && !t.color_titlebars && t.corners == "default"
     }
 
+    /// Windows forgets the reserved strip when its own taskbar changes state. Asks again.
+    fn keep_space(&mut self) {
+        let Some(i) = self.find(Role::Dock) else { return };
+        let (reserved, tries) = (ui::id("reserved", 0), ui::id("reserved", 1));
+        let v = &mut self.wins[i].ui.values;
+        let want = v.get(&reserved).copied().unwrap_or(0.0);
+        let (full, work, ..) = primary();
+        if full.y + full.h - (work.y + work.h) >= want - 1.0 {
+            v.remove(&tries);
+            return;
+        }
+        let n = v.get(&tries).copied().unwrap_or(0.0);
+        if n < 10.0 {
+            v.insert(tries, n + 1.0);
+            v.remove(&reserved);
+            self.sync_edge(Role::Dock);
+        }
+    }
+
     fn show_dock(&self, on: bool) {
         if let Some(i) = self.find(Role::Dock) {
             unsafe {
@@ -1975,7 +2062,7 @@ impl App {
             let bottom = (full.y + full.h) as i32;
             let inside = c.0 >= w.pos.0 && c.0 < w.pos.0 + w.px.0 && c.1 < bottom;
             let near = inside && c.1 >= if self.dock_hidden { bottom - 3 } else { bottom - w.px.1 - 30 };
-            if near || self.peek.is_some() || self.wins.iter().any(|w| w.role.is_menu()) {
+            if near || self.data.dock.iter().any(|d| d.calling) || self.peek.is_some() || self.wins.iter().any(|w| w.role.is_menu()) {
                 self.dock_away = None;
                 false
             } else {
@@ -2141,7 +2228,6 @@ fn sample_data(disks: usize) -> Data {
         title: String::new(),
         volume: 0.0,
         muted: false,
-        dark: true,
         awake: false,
         notices: vec![],
         screens: 1,
@@ -2341,6 +2427,7 @@ fn run() -> Result<()> {
                     Some("--controls") => 2,
                     Some("--clock") => 3,
                     Some("--quit") => 4,
+                    Some("--tray") => 5,
                     Some("--layout") => {
                         let want = args.get(1).map(|s| s.to_lowercase()).unwrap_or_default();
                         layouts::LAYOUTS.iter().position(|l| l.0.to_lowercase() == want).map_or(0, |n| n + 10)
@@ -2381,7 +2468,9 @@ fn run() -> Result<()> {
         // A real (hidden) top-level window: message-only windows miss TaskbarCreated.
         let host = CreateWindowExW(WS_EX_TOOLWINDOW, HOST_CLASS, w!("Radon host"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None)?;
         HOST.store(host.0 as isize, Ordering::Relaxed);
+        let _ = RegisterShellHookWindow(host);
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
+        SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT);
         add_tray();
 
         let mut app = App::new()?;
